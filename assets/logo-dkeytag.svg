@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" width="760" height="220">
+  <defs>
+    <linearGradient id="metalGradLogo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F1F2F3"/>
+      <stop offset="50%" stop-color="#C7CBD1"/>
+      <stop offset="100%" stop-color="#8A909B"/>
+    </linearGradient>
+    <mask id="keyMaskLogo">
+      <rect width="220" height="220" fill="black"/>
+      <circle cx="76" cy="110" r="58" fill="white"/>
+      <circle cx="76" cy="110" r="8.5" fill="black"/>
+      <circle cx="76" cy="110" r="18" fill="none" stroke="black" stroke-width="2.8"/>
+      <path d="M 41.0 83.0 A 44 44 0 0 1 103.0 75.0" fill="none" stroke="black" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M 46.5 87.2 A 37 37 0 0 1 98.8 80.5" fill="none" stroke="black" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M 52.0 91.5 A 30 30 0 0 1 94.5 86.0" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M 111.0 137.0 A 44 44 0 0 1 49.0 145.0" fill="none" stroke="black" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M 105.5 132.8 A 37 37 0 0 1 53.2 139.5" fill="none" stroke="black" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M 100.0 128.5 A 30 30 0 0 1 57.5 134.0" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="128" y="98" width="76" height="19" rx="8.5" fill="white"/>
+      <rect x="159" y="114" width="14.5" height="24" rx="3.5" fill="white"/>
+      <rect x="182" y="114" width="14.5" height="19" rx="3.5" fill="white"/>
+    </mask>
+  </defs>
+  <g mask="url(#keyMaskLogo)">
+    <rect x="0" y="0" width="220" height="220" fill="url(#metalGradLogo)"/>
+  </g>
+  <text x="234" y="122" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="88" font-weight="700" fill="url(#metalGradLogo)" letter-spacing="-1">DKeyTag</text>
+  <text x="238" y="164" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="25" font-weight="400" fill="#C7CBD1" letter-spacing="1.2">Cada detalle en su lugar.</text>
+</svg>

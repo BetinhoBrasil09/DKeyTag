@@ -1,0 +1,439 @@
+"""Suite integral de pruebas de DKeyTag v1.1.0.
+
+Verifica:
+- Todas las reglas de formateo y renombrado de pistas.
+- Los 6 discos de prueba exactos sobre copia (sin modificar jamás los originales).
+- Discos dobles separados (CD 1 / CD 2) y juntos, con TPOS vacío y TRCK consecutivo.
+- Extractor .zip con filtro de archivos basura y bloqueo anti-Zip Slip.
+- Convertidor FFmpeg a MP3 320 kbps 44.1 kHz ID3v2.3 y bloqueo MP3 -> FLAC.
+- Arranque limpio de MainWindow con las 5 pestañas exactas.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import math
+import os
+import struct
+import wave
+import zipfile
+from pathlib import Path
+
+import pytest
+from mutagen.id3 import ID3
+from mutagen.mp3 import MP3
+from PIL import Image
+
+from dkeytag.config import AppSettings
+from dkeytag.core.archive_extractor import ArchiveExtractionError, extract_zip_archive
+from dkeytag.core.audio_converter import AudioConversionError, convert_to_mp3_320, find_ffmpeg
+from dkeytag.core.formatting import (
+    build_cover_filename,
+    build_track_filename,
+    format_album_name,
+    format_artist_name,
+    format_tag_title,
+)
+from dkeytag.core.multidisc import recalculate_album_numbering
+from dkeytag.core.tagger_engine import write_mp3_id3v23
+from dkeytag.core.workspace import WorkspaceManager
+from dkeytag.models import AlbumJob, TrackItem
+
+
+def _make_dummy_mp3(path: Path) -> None:
+    """Crea un MP3 mínimo válido de 1 frame MPEG1 Layer3 128kbps 44.1kHz."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Frame header 0xFF 0xFB 0x90 0x00 (MPEG1 Layer3 128kbps 44100Hz stereo = 417 bytes)
+    frame = b"\xff\xfb\x90\x00" + (b"\x00" * 413)
+    path.write_bytes(frame * 4)
+
+
+def _make_dummy_png_bytes(color: tuple[int, int, int] = (128, 115, 151)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (600, 600), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_dummy_wav(path: Path, duration_sec: float = 0.25) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sr = 44100
+    n_samples = int(sr * duration_sec)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        frames = bytearray()
+        for i in range(n_samples):
+            val = int(12000 * math.sin(2 * math.pi * 440 * i / sr))
+            frames.extend(struct.pack("<hh", val, val))
+        wf.writeframes(bytes(frames))
+
+
+def test_track_renaming_rules_exact() -> None:
+    # 1 y 2. Dos dígitos sin guion
+    t1 = format_tag_title("dream stealer")
+    assert t1 == "Dream Stealer"
+    assert build_track_filename(1, t1) == "01 Dream Stealer.mp3"
+
+    # 3. Title Case + contracción con apóstrofe + &
+    assert format_tag_title("don't look down") == "Don't Look Down"
+    assert format_tag_title("liars & thieves") == "Liars & Thieves"
+    assert format_tag_title("march of the miscreants") == "March Of The Miscreants"
+
+    # 4. Puntos legítimos, comas, ... y guiones internos preservados; '_' limpiado
+    assert format_tag_title("fate (death is coming... again!)") == "Fate [Death Is Coming... Again!]"
+    assert format_tag_title("no_kings - no_masters") == "No Kings - No Masters"
+    assert format_tag_title("01.dream_stealer", from_raw_filename=True) == "01 Dream Stealer"
+
+    # 5 y 6. Paréntesis () -> corchetes []
+    assert format_tag_title("Presage (Instrumental)") == "Presage [Instrumental]"
+    assert format_tag_title("Vivre Libre (Blaspheme Cover)") == "Vivre Libre [Blaspheme Cover]"
+    assert format_tag_title("Track (Feat. Adrian Bellue)") == "Track [Feat. Adrian Bellue]"
+
+    # 7. Unicode / Diacríticos / Cirílico / Japonés + Inglés sin transliterar
+    assert format_tag_title("Förnyelse i tre akter") == "Förnyelse I Tre Akter"
+    assert format_tag_title("1914 (The Siege of Przemyśl)") == "1914 [The Siege Of Przemyśl]"
+    assert format_tag_title("1916 (The Südtirol Offensive)") == "1916 [The Südtirol Offensive]"
+    assert format_tag_title("arătarea") == "Arătarea"
+    assert format_tag_title("strânsura") == "Strânsura"
+    assert format_tag_title("мещера") == "Мещера"
+    assert format_tag_title("отголоски разума") == "Отголоски Разума"
+    assert format_tag_title("хрен") == "Хрен"
+    assert format_tag_title("イントロ (Intro)") == "イントロ [Intro]"
+    assert format_tag_title("ムーンティアーズ (Moontears)") == "ムーンティアーズ [Moontears]"
+    assert format_album_name("夜明けの空へ (To the Dawn Sky)") == "夜明けの空へ [To The Dawn Sky]"
+
+    # 9. Divergencia Archivo vs Tag en Windows (? -> ¿ y : -> " - ")
+    tag_q = format_tag_title("War Out (The End?)")
+    assert tag_q == "War Out [The End?]"
+    assert build_track_filename(10, tag_q) == "10 War Out [The End¿].mp3"
+
+    tag_colon = format_tag_title("1918, Pt. 1: WIA (Wounded in Action)")
+    assert tag_colon == "1918, Pt. 1: WIA [Wounded In Action]"
+    assert build_track_filename(6, tag_colon) == "06 1918, Pt. 1 - WIA [Wounded In Action].mp3"
+
+
+def test_case1_arch_enemy_blood_dynasty(tmp_path: Path) -> None:
+    src_dir = tmp_path / "Descargas" / "Arch Enemy - Blood Dynasty"
+    titles = [
+        "Dream Stealer",
+        "Illuminate The Path",
+        "March Of The Miscreants",
+        "A Million Suns",
+        "Don't Look Down",
+        "Presage (Instrumental)",
+        "Blood Dynasty",
+        "Paper Tiger",
+        "Vivre Libre (Blaspheme Cover)",
+        "The Pendulum",
+        "Liars & Thieves",
+    ]
+    orig_hashes: dict[str, str] = {}
+    for idx, t in enumerate(titles, start=1):
+        mp3 = src_dir / f"{idx:02d} - {t}.mp3"
+        _make_dummy_mp3(mp3)
+        write_mp3_id3v23(
+            mp3,
+            title=t,
+            artist="Arch Enemy",
+            album_artist="Arch Enemy",
+            album="Blood Dynasty",
+            year="2025",
+            genre="Melodic Death Metal",
+            track_str=f"{idx}/11",
+        )
+        orig_hashes[mp3.name] = hashlib.sha256(mp3.read_bytes()).hexdigest()
+
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    jobs, _ = ws.ingest_paths([src_dir], settings)
+    assert len(jobs) == 1
+    alb = jobs[0]
+    alb.root_genre = "Metal"
+    alb.cover_bytes = _make_dummy_png_bytes()
+
+    dest_root = tmp_path / "Música"
+    res = ws.commit_album_to_destination(alb, dest_root, settings)
+    album_dir = Path(res["album_dir"])
+    assert album_dir == dest_root / "Metal" / "Arch Enemy" / "Blood Dynasty"
+    assert (album_dir / "Blood Dynasty.png").exists()
+    assert (album_dir / "01 Dream Stealer.mp3").exists()
+    assert (album_dir / "05 Don't Look Down.mp3").exists()
+    assert (album_dir / "06 Presage [Instrumental].mp3").exists()
+    assert (album_dir / "09 Vivre Libre [Blaspheme Cover].mp3").exists()
+    assert (album_dir / "11 Liars & Thieves.mp3").exists()
+
+    # Verificar ID3v2.3, APIC PNG y TPOS vacío
+    id3 = ID3(album_dir / "06 Presage [Instrumental].mp3")
+    assert id3.version == (2, 3, 0)
+    assert str(id3["TIT2"]) == "Presage [Instrumental]"
+    assert str(id3["TRCK"]) == "6/11"
+    assert "TPOS" not in id3
+    assert id3.getall("APIC")[0].mime == "image/png"
+
+    # Originales intactos en Descargas
+    for name, h in orig_hashes.items():
+        assert hashlib.sha256((src_dir / name).read_bytes()).hexdigest() == h
+    ws.cleanup_session()
+
+
+def test_case2_1914_viribus_unitis_tag_vs_file(tmp_path: Path) -> None:
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    src_dir = tmp_path / "Descargas" / "1914"
+    raw_tracks = [
+        (1, "War In (The Beginning Of The Fall) (Instrumental)"),
+        (6, "1918, Pt. 1: WIA (Wounded In Action)"),
+        (10, "War Out (The End?)"),
+    ]
+    for num, raw_t in raw_tracks:
+        p = src_dir / f"{num:02d} track.mp3"
+        _make_dummy_mp3(p)
+        write_mp3_id3v23(
+            p,
+            title=raw_t,
+            artist="1914",
+            album_artist="1914",
+            album="Viribus Unitis",
+            year="2025",
+            genre="Blackened Death/Doom Metal",
+            track_str=str(num),
+        )
+    jobs, _ = ws.ingest_paths([src_dir], settings)
+    alb = jobs[0]
+    alb.root_genre = "Metal"
+    alb.cover_bytes = _make_dummy_png_bytes()
+
+    res = ws.commit_album_to_destination(alb, tmp_path / "Música", settings)
+    album_dir = Path(res["album_dir"])
+    assert (album_dir / "01 War In [The Beginning Of The Fall] [Instrumental].mp3").exists()
+    f6 = album_dir / "06 1918, Pt. 1 - WIA [Wounded In Action].mp3"
+    f10 = album_dir / "10 War Out [The End¿].mp3"
+    assert f6.exists()
+    assert f10.exists()
+    assert str(ID3(f6)["TIT2"]) == "1918, Pt. 1: WIA [Wounded In Action]"
+    assert str(ID3(f10)["TIT2"]) == "War Out [The End?]"
+    assert str(ID3(f10)["TCON"]) == "Blackened Death/Doom Metal"
+    ws.cleanup_session()
+
+
+def test_case3_clekktor_2_0_multidisc_separated_and_merged(tmp_path: Path) -> None:
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    src_dir = tmp_path / "Descargas" / "C-Lekktor - 2.0"
+
+    # CD 1: 9 pistas, CD 2: 10 pistas (total 19)
+    for i in range(1, 10):
+        p = src_dir / "CD 1" / f"{i:02d} Track {i}.mp3"
+        _make_dummy_mp3(p)
+        write_mp3_id3v23(p, title=f"Track {i}", artist="C-Lekktor", album_artist="C-Lekktor", album="2.0", year="2024", genre="Dark Electro/Aggrotech", track_str=f"{i}/9")
+
+    cd2_titles = ["Always You", "Infected (2.0)"] + [f"Bonus {i}" for i in range(3, 11)]
+    for i, t in enumerate(cd2_titles, start=1):
+        p = src_dir / "CD 2" / f"{i:02d} {t}.mp3"
+        _make_dummy_mp3(p)
+        write_mp3_id3v23(p, title=t, artist="C-Lekktor", album_artist="C-Lekktor", album="2.0", year="2024", genre="Dark Electro/Aggrotech", track_str=f"{i}/10")
+
+    jobs, _ = ws.ingest_paths([src_dir], settings)
+    alb = jobs[0]
+    assert alb.is_multidisc_detected is True
+    assert alb.multidisc_mode == "separated"
+    alb.root_genre = "Dark Electro"
+    alb.cover_bytes = _make_dummy_png_bytes()
+
+    # Separado por defecto
+    res = ws.commit_album_to_destination(alb, tmp_path / "Música", settings)
+    album_dir = Path(res["album_dir"])
+    f_cd2_01 = album_dir / "CD 2" / "01 Always You.mp3"
+    f_cd2_02 = album_dir / "CD 2" / "02 Infected [2.0].mp3"
+    assert f_cd2_01.exists()
+    assert f_cd2_02.exists()
+    assert str(ID3(f_cd2_01)["TRCK"]) == "10/19"
+    assert str(ID3(f_cd2_02)["TRCK"]) == "11/19"
+    assert "TPOS" not in ID3(f_cd2_01)
+    assert (album_dir / "2.0.png").exists()
+
+    # Variante juntos
+    alb.multidisc_mode = "merged"
+    res_merged = ws.commit_album_to_destination(alb, tmp_path / "Música_Juntos", settings)
+    merged_dir = Path(res_merged["album_dir"])
+    assert (merged_dir / "10 Always You.mp3").exists()
+    assert str(ID3(merged_dir / "10 Always You.mp3")["TRCK"]) == "10/19"
+    assert "TPOS" not in ID3(merged_dir / "10 Always You.mp3")
+    ws.cleanup_session()
+
+
+def test_cases_4_5_6_editions_and_japanese(tmp_path: Path) -> None:
+    assert build_cover_filename(format_album_name("Lost Alone (Remaster)")) == "Lost Alone [Remaster].png"
+    assert build_cover_filename(format_album_name("Secrets Of The Mind (Remixed)")) == "Secrets Of The Mind [Remixed].png"
+    assert format_artist_name("Mind.In.A.Box") == "Mind.In.A.Box"
+
+    # Karévana bilingüe
+    alb_name = format_album_name("夜明けの空へ [To The Dawn Sky]")
+    assert alb_name == "夜明けの空へ [To The Dawn Sky]"
+    assert build_cover_filename(alb_name) == "夜明けの空へ [To The Dawn Sky].png"
+    assert build_track_filename(1, format_tag_title("イントロ [Intro]")) == "01 イントロ [Intro].mp3"
+    assert build_track_filename(2, format_tag_title("ムーンティアーズ [Moontears]")) == "02 ムーンティアーズ [Moontears].mp3"
+
+
+def test_zip_extraction_and_zip_slip_protection(tmp_path: Path) -> None:
+    clean_zip = tmp_path / "album.zip"
+    with zipfile.ZipFile(clean_zip, "w") as zf:
+        zf.writestr("01 Song.mp3", b"\xff\xfb\x90\x00" + b"\x00" * 413)
+        zf.writestr("cover.png", _make_dummy_png_bytes())
+        zf.writestr("info.nfo", b"basura")
+        zf.writestr("rip.cue", b"basura")
+        zf.writestr("readme.txt", b"basura")
+
+    out_dir = tmp_path / "out_clean"
+    audio, imgs = extract_zip_archive(clean_zip, out_dir)
+    assert len(audio) == 1
+    assert len(imgs) == 1
+    assert not list(out_dir.rglob("*.nfo"))
+    assert not list(out_dir.rglob("*.txt"))
+
+    bad_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.writestr("../../malicioso.mp3", b"bad")
+    with pytest.raises(ArchiveExtractionError):
+        extract_zip_archive(bad_zip, tmp_path / "out_evil")
+
+
+def test_ffmpeg_converter_real_and_block_mp3_to_flac(tmp_path: Path) -> None:
+    assert find_ffmpeg() is not None
+    wav_in = tmp_path / "01 Prueba.wav"
+    _make_dummy_wav(wav_in)
+
+    mp3_out = convert_to_mp3_320(wav_in, tmp_path / "conv", keep_original=True)
+    assert mp3_out.exists()
+    assert wav_in.exists()  # Original conservado por defecto
+
+    info = MP3(mp3_out).info
+    assert info.sample_rate == 44100
+    assert info.bitrate >= 300000
+
+    with pytest.raises(AudioConversionError):
+        convert_to_mp3_320(mp3_out, tmp_path / "conv", target_format="flac")
+
+
+def test_ui_main_window_clean_tabs(tmp_path: Path) -> None:
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    _ = app
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    tabs = [b.text().strip() for b in win.nav_buttons]
+    assert tabs == ["Etiquetas", "Archivos", "Colección", "Herramientas", "Ajustes"]
+    assert "Trabajando sobre una copia" in win.copy_btn.text()
+    win.close()
+
+
+def test_album_save_blockers(tmp_path: Path) -> None:
+    """Guardar lote: un disco no listo se omite con su motivo."""
+    from dkeytag.core.workspace import album_save_blockers
+
+    empty = AlbumJob(id="vacio", working_dir=tmp_path, source_label="Vacío")
+    blockers = album_save_blockers(empty)
+    assert any("Sin pistas" in b for b in blockers)
+    assert any("raíz" in b for b in blockers)
+
+    _make_dummy_mp3(tmp_path / "01 Prueba.mp3")
+    ready = AlbumJob(
+        id="listo",
+        working_dir=tmp_path,
+        source_label="Listo",
+        artist="Egata",
+        album="Nightwail",
+        year="2026",
+        genre="Black Metal",
+        root_genre="Metal",
+    )
+    ready.tracks = [
+        TrackItem(
+            id="t1",
+            working_path=tmp_path / "01 Prueba.mp3",
+            original_path=tmp_path / "01 Prueba.mp3",
+            original_filename="01 Prueba.mp3",
+            ext=".mp3",
+            size_bytes=1668,
+            raw_title="Prueba",
+            formatted_title="Prueba",
+        )
+    ]
+    assert album_save_blockers(ready) == []
+
+    ready.mb_match_confidence = "low"
+    ready.mb_matched_tracks = 2
+    ready.mb_total_tracks = 9
+    assert any("MATCH ROJO" in b for b in album_save_blockers(ready))
+
+    ready.mb_match_confidence = "none"
+    ready.destination_saved_dir = str(tmp_path / "Música" / "Metal" / "Egata" / "Nightwail")
+    assert any("Ya guardado" in b for b in album_save_blockers(ready))
+
+
+def test_batch_commit_two_albums(tmp_path: Path) -> None:
+    """El lote guarda disco por disco, cada uno en su propia carpeta."""
+    from dkeytag.core.workspace import album_save_blockers
+
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    ws = WorkspaceManager()
+    for album_id, artist, album in (
+        ("a1", "Egata", "Nightwail"),
+        ("a2", "Pessymism", "El Gesto Del Olvido"),
+    ):
+        src = tmp_path / album_id
+        _make_dummy_mp3(src / "01 Prueba.mp3")
+        write_mp3_id3v23(
+            src / "01 Prueba.mp3",
+            title="Prueba",
+            artist=artist,
+            album_artist=artist,
+            album=album,
+            year="2026",
+            genre="Black Metal",
+            track_str="1/1",
+        )
+    jobs, _ = ws.ingest_paths([tmp_path / "a1", tmp_path / "a2"], settings)
+    assert len(jobs) == 2
+    saved = []
+    failed = []
+    for alb in jobs:
+        alb.root_genre = "Metal"
+        alb.cover_bytes = _make_dummy_png_bytes()
+        if album_save_blockers(alb):
+            continue
+        try:
+            saved.append(
+                ws.commit_album_to_destination(alb, tmp_path / "Música", settings)
+            )
+        except Exception as exc:  # noqa: BLE001 - un disco no cancela el lote
+            failed.append(str(exc))
+    assert len(saved) == 2 and not failed
+    assert (tmp_path / "Música" / "Metal" / "Egata" / "Nightwail" / "01 Prueba.mp3").exists()
+    assert (tmp_path / "Música" / "Metal" / "Pessymism" / "El Gesto Del Olvido" / "01 Prueba.mp3").exists()
+    assert (tmp_path / "Música" / "Metal" / "Egata" / "Nightwail" / "Nightwail.png").exists()
+    ws.cleanup_session()
+
+
+def test_cd_ripper_missing_freaccmd_raises(tmp_path: Path) -> None:
+    """Sin freaccmd no se finge nada: rip_disc falla con CDRipError."""
+    from dkeytag.core.cd_ripper import CDRipError, rip_disc
+
+    with pytest.raises(CDRipError):
+        rip_disc(Path(r"C:\no-existe\freaccmd.exe"), 0, tmp_path)
+
+
+def test_list_cd_drives_empty_off_windows() -> None:
+    """Fuera de Windows no hay unidades que listar."""
+    import os
+
+    from dkeytag.core.cd_ripper import list_cd_drives
+
+    if os.name == "nt":
+        pytest.skip("Solo fuera de Windows")
+    assert list_cd_drives() == []
