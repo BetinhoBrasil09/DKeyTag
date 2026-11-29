@@ -1,4 +1,4 @@
-"""Genera el entregable .txt con el 100% del código fuente de DKeyTag v1.1.3 sin recortes."""
+"""Genera el entregable .txt con el 100% del código fuente de DKeyTag v1.1.4 sin recortes."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-OUT_FILE = ROOT_DIR / "entregables" / "CODIGO-COMPLETO-DKeyTag-v1.1.3.txt"
+OUT_FILE = ROOT_DIR / "entregables" / "CODIGO-COMPLETO-DKeyTag-v1.1.4.txt"
 
 INCLUDE_PATTERNS = [
     "requirements.txt",
@@ -45,7 +45,7 @@ def main() -> int:
 
     lines: list[str] = []
     lines.append("=" * 80)
-    lines.append("DKeyTag v1.1.3 — CÓDIGO FUENTE COMPLETO Y VERIFICADO")
+    lines.append("DKeyTag v1.1.4 — CÓDIGO FUENTE COMPLETO Y VERIFICADO")
     lines.append(f"Fecha: {today}")
     lines.append('Eslogan: "Cada detalle en su lugar."')
     lines.append("Qué hace: Aplicación de escritorio Windows (.exe) 100% nueva para organizar,")
@@ -79,7 +79,7 @@ def main() -> int:
         lines.append("")
 
     lines.append("=" * 80)
-    lines.append("FIN DEL ENTREGABLE — DKeyTag v1.1.3 — CÓDIGO COMPLETO VERIFICADO")
+    lines.append("FIN DEL ENTREGABLE — DKeyTag v1.1.4 — CÓDIGO COMPLETO VERIFICADO")
     lines.append("=" * 80)
 
     OUT_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")

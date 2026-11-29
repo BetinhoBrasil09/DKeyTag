@@ -2,7 +2,7 @@
 ; Se compila DESPUÉS de tools/build_exe.py, que deja el portable en
 ; dist\DKeyTag-Portable\. No sustituye al portable: es ADEMÁS.
 ; Compilar con: python tools/build_installer.py
-#define AppVersion "1.1.3"
+#define AppVersion "1.1.4"
 #define AppName "DKeyTag"
 
 [Setup]
