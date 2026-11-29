@@ -28,7 +28,11 @@ from dkeytag.config import AppSettings, get_assets_dir
 from dkeytag.core.archive_extractor import AUDIO_EXTENSIONS
 from dkeytag.core.formatting import format_album_name, format_artist_name, format_tag_title, infer_root_genre
 from dkeytag.core.multidisc import recalculate_album_numbering
-from dkeytag.core.workspace import WorkspaceManager, album_save_blockers
+from dkeytag.core.workspace import (
+    MAX_ALBUMS_PER_BATCH,
+    WorkspaceManager,
+    album_save_blockers,
+)
 from dkeytag.models import AlbumJob, CoverCandidate
 from dkeytag.services.external_links import (
     map_genre_with_rules,
@@ -285,12 +289,19 @@ class MainWindow(QMainWindow):
             password_provider=self._ask_archive_password,
             existing_count=len(self.albums),
         )
+        limit_logs = [log for log in logs if log.startswith("Límite de lote")]
         if jobs:
             self.albums.extend(jobs)
             self.active_album = jobs[0]
             self._sync_views()
             self._start_auto_cover_search(jobs)
-            self.status_pill.setText(f"Copia lista: {len(self.albums)} disco(s) en lote")
+            pill = f"Copia lista: {len(self.albums)} disco(s) en lote"
+            if limit_logs:
+                pill += (
+                    f" • {len(limit_logs)} no cargado(s) "
+                    f"(límite de {MAX_ALBUMS_PER_BATCH})"
+                )
+            self.status_pill.setText(pill)
             if self.active_album.is_multidisc_detected:
                 QMessageBox.information(
                     self,
@@ -301,9 +312,13 @@ class MainWindow(QMainWindow):
                 )
         elif logs:
             QMessageBox.warning(self, APP_NAME, "\n".join(logs))
-        limit_logs = [log for log in logs if log.startswith("Límite de lote")]
         if jobs and limit_logs:
             QMessageBox.warning(self, "Límite de lote", "\n".join(limit_logs))
+        if not jobs and limit_logs:
+            self.status_pill.setText(
+                f"Lote completo ({MAX_ALBUMS_PER_BATCH} discos) • "
+                f"{len(limit_logs)} no cargado(s)"
+            )
 
     def _start_auto_cover_search(self, jobs: list[AlbumJob]) -> None:
         """Busca en segundo plano una portada en línea mejor que la local.

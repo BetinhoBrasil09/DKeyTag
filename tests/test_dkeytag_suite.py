@@ -1,4 +1,4 @@
-"""Suite integral de pruebas de DKeyTag v1.1.1.
+"""Suite integral de pruebas de DKeyTag v1.1.2.
 
 Verifica:
 - Todas las reglas de formateo y renombrado de pistas.
@@ -546,3 +546,10 @@ def test_cover_search_max_concurrent() -> None:
     from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
 
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
+
+
+def test_app_version_is_1_1_2() -> None:
+    """v1.1.2: la versión de la app sube a 1.1.2 (píldora del lote)."""
+    from dkeytag import APP_VERSION
+
+    assert APP_VERSION == "1.1.2"
