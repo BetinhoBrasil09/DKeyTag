@@ -77,6 +77,7 @@ class AppSettings:
     cover_priority: list[str] = field(
         default_factory=lambda: ["Bandcamp", "Cover Art Archive", "Discogs"]
     )
+    auto_cover_search: bool = True  # Buscar portada en línea al cargar (se queda la de mayor resolución)
     multidisc_default_mode: str = "separated"  # "separated" (CD 1 / CD 2) o "merged"
     always_clear_discnumber: bool = True
     converter_keep_original: bool = True

@@ -1,4 +1,4 @@
-"""Suite integral de pruebas de DKeyTag v1.1.0.
+"""Suite integral de pruebas de DKeyTag v1.1.1.
 
 Verifica:
 - Todas las reglas de formateo y renombrado de pistas.
@@ -437,3 +437,83 @@ def test_list_cd_drives_empty_off_windows() -> None:
     if os.name == "nt":
         pytest.skip("Solo fuera de Windows")
     assert list_cd_drives() == []
+
+
+def test_album_name_strips_ep_lp() -> None:
+    """v1.1.1: el nombre del álbum queda solo con su nombre, sin [EP] ni [LP]."""
+    assert format_album_name("Desolate Soul [EP]") == "Desolate Soul"
+    assert format_album_name("Album (LP)") == "Album"
+    assert format_album_name("Name [EP] [Remaster]") == "Name [Remaster]"
+    assert format_album_name("Lost Alone [Remaster]") == "Lost Alone [Remaster]"
+    assert format_album_name("EPIC [EP]") == "EPIC"
+
+
+def test_cover_auto_prefers_higher_resolution() -> None:
+    """v1.1.1: la portada en línea solo gana si es más grande Y coincide el disco."""
+    from dkeytag.models import CoverCandidate
+    from dkeytag.services.cover_auto import cover_title_matches, pick_better_cover
+
+    online = CoverCandidate(
+        provider="Bandcamp",
+        title="Runes Of Darkness And Blood (Black Flame Altar)",
+        url="https://example.invalid/x.png",
+        width=1200,
+        height=1200,
+        image_bytes=b"x",
+    )
+    # La de línea gana: más resolución y coincide banda + disco.
+    assert (
+        pick_better_cover(600, 600, [online], "Black Flame Altar", "Runes Of Darkness And Blood")
+        is online
+    )
+    # La local gana: más resolución.
+    assert (
+        pick_better_cover(1400, 1400, [online], "Black Flame Altar", "Runes Of Darkness And Blood")
+        is None
+    )
+    # Sin local, la segura gana.
+    assert (
+        pick_better_cover(0, 0, [online], "Black Flame Altar", "Runes Of Darkness And Blood")
+        is online
+    )
+    # Sin coincidencia, la local se queda aunque la de línea sea más grande.
+    wrong = CoverCandidate(
+        provider="Bandcamp",
+        title="Other Album (Other Band)",
+        url="https://example.invalid/y.png",
+        width=2000,
+        height=2000,
+        image_bytes=b"y",
+    )
+    assert (
+        pick_better_cover(600, 600, [wrong], "Black Flame Altar", "Runes Of Darkness And Blood")
+        is None
+    )
+    assert cover_title_matches(
+        "Black Flame Altar",
+        "Runes Of Darkness And Blood",
+        "Runes Of Darkness And Blood (Black Flame Altar)",
+    )
+    assert cover_title_matches(
+        "Black Flame Altar",
+        "Runes Of Darkness And Blood",
+        "Black Flame Altar - Runes Of Darkness And Blood",
+    )
+    assert not cover_title_matches(
+        "Black Flame Altar", "Runes Of Darkness And Blood", "Other Album (Other Band)"
+    )
+
+
+def test_generate_assets_logo_has_no_text() -> None:
+    """Regresión v1.1.0: el generador embebía un SVG con <text> y horneaba cuadros."""
+    root = Path(__file__).resolve().parent.parent
+    logo_svg = (root / "assets" / "logo-dkeytag.svg").read_text(encoding="utf-8")
+    assert "<text" not in logo_svg
+    gen = (root / "tools" / "generate_assets.py").read_text(encoding="utf-8")
+    assert "<text x=" not in gen
+    assert "LOGO_SVG" not in gen
+
+
+def test_auto_cover_search_default_on() -> None:
+    """v1.1.1: la búsqueda automática de portada viene activada por default."""
+    assert AppSettings().auto_cover_search is True

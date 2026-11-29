@@ -329,8 +329,17 @@ class TagsView(QWidget):
             self.cover_box.setPixmap(
                 pix.scaled(204, 204, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             )
+            raw_source = self._current_album.cover_source or ""
+            if raw_source.startswith("Archivo local"):
+                source = "Archivo local"
+            elif raw_source.startswith("Incrustada"):
+                source = "Incrustada en MP3"
+            elif raw_source:
+                source = raw_source
+            else:
+                source = "Local"
             self.cover_meta_lbl.setText(
-                f"{self._current_album.cover_width}×{self._current_album.cover_height} px • .PNG"
+                f"{self._current_album.cover_width}×{self._current_album.cover_height} px • {source}"
             )
         else:
             self.cover_box.setPixmap(QPixmap())

@@ -29,7 +29,7 @@ from dkeytag.core.archive_extractor import AUDIO_EXTENSIONS
 from dkeytag.core.formatting import format_album_name, format_artist_name, format_tag_title, infer_root_genre
 from dkeytag.core.multidisc import recalculate_album_numbering
 from dkeytag.core.workspace import WorkspaceManager, album_save_blockers
-from dkeytag.models import AlbumJob
+from dkeytag.models import AlbumJob, CoverCandidate
 from dkeytag.services.external_links import (
     map_genre_with_rules,
     open_discogs_search,
@@ -41,6 +41,7 @@ from dkeytag.ui.dialogs.confirm_save_dialog import ConfirmSaveDialog
 from dkeytag.ui.dialogs.cover_picker_dialog import CoverPickerDialog
 from dkeytag.ui.dialogs.musicbrainz_picker_dialog import MusicBrainzPickerDialog
 from dkeytag.ui.dialogs.preview_changes_dialog import PreviewChangesDialog
+from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
 from dkeytag.ui.dialogs.rip_cd_dialog import RipCdDialog
 from dkeytag.ui.icons import svg_icon
 from dkeytag.ui.theme import apply_dark_titlebar
@@ -62,6 +63,7 @@ class MainWindow(QMainWindow):
         self.workspace = WorkspaceManager()
         self.albums: list[AlbumJob] = []
         self.active_album: AlbumJob | None = None
+        self._cover_workers: dict[str, CoverAutoSearchWorker] = {}
 
         self.setWindowTitle(APP_NAME)
         self.resize(1240, 780)
@@ -212,6 +214,9 @@ class MainWindow(QMainWindow):
         apply_dark_titlebar(self)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        for worker in list(self._cover_workers.values()):
+            worker.quit()
+            worker.wait(1500)
         if self.settings.clean_temp_on_exit:
             self.workspace.cleanup_session()
         super().closeEvent(event)
@@ -281,6 +286,7 @@ class MainWindow(QMainWindow):
             self.albums.extend(jobs)
             self.active_album = jobs[0]
             self._sync_views()
+            self._start_auto_cover_search(jobs)
             self.status_pill.setText(f"Copia lista: {len(self.albums)} disco(s) en lote")
             if self.active_album.is_multidisc_detected:
                 QMessageBox.information(
@@ -292,6 +298,57 @@ class MainWindow(QMainWindow):
                 )
         elif logs:
             QMessageBox.warning(self, APP_NAME, "\n".join(logs))
+
+    def _start_auto_cover_search(self, jobs: list[AlbumJob]) -> None:
+        """Busca en segundo plano una portada en línea mejor que la local.
+
+        Solo se aplica si la de línea tiene más resolución Y la coincidencia
+        es segura (ver dkeytag/services/cover_auto.py). Sin internet o sin
+        candidata segura no pasa nada: el disco se queda con su portada local.
+        """
+        if not self.settings.auto_cover_search:
+            return
+        for job in jobs:
+            if not job.artist.strip() or not job.album.strip():
+                continue
+            worker = CoverAutoSearchWorker(
+                album_id=job.id,
+                artist=job.artist,
+                album=job.album,
+                local_width=job.cover_width,
+                local_height=job.cover_height,
+                local_signature=CoverAutoSearchWorker.signature_for(job.cover_bytes),
+                release_id=job.mb_release_id,
+                discogs_token=self.settings.discogs_token,
+            )
+            worker.cover_found.connect(self._on_auto_cover_found)
+            worker.cover_finished.connect(self._on_auto_cover_finished)
+            self._cover_workers[job.id] = worker
+            worker.start()
+
+    def _on_auto_cover_found(
+        self, album_id: str, candidate: CoverCandidate, expected_signature: str
+    ) -> None:
+        for alb in self.albums:
+            if alb.id != album_id:
+                continue
+            # No pisar un cambio manual del usuario ni un disco ya guardado.
+            if alb.destination_saved_dir:
+                return
+            if CoverAutoSearchWorker.signature_for(alb.cover_bytes) != expected_signature:
+                return
+            alb.cover_bytes = candidate.image_bytes
+            alb.cover_width = candidate.width
+            alb.cover_height = candidate.height
+            alb.cover_source = candidate.provider
+            self._sync_views()
+            self.status_pill.setText(
+                f"Portada mejorada: {candidate.provider} {candidate.width}×{candidate.height}"
+            )
+            return
+
+    def _on_auto_cover_finished(self, album_id: str) -> None:
+        self._cover_workers.pop(album_id, None)
 
     def _choose_files(self) -> None:
         exts = " ".join(f"*{e}" for e in sorted(AUDIO_EXTENSIONS))

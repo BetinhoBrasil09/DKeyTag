@@ -1,4 +1,4 @@
-"""Compilador portable de DKeyTag.exe v1.1.0 para Windows x64."""
+"""Compilador portable de DKeyTag.exe v1.1.1 para Windows x64."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ DIST_DIR = ROOT_DIR / "dist"
 PORTABLE_DIR = DIST_DIR / "DKeyTag-Portable"
 
 LEEME_PORTABLE = """================================================================================
-DKeyTag v1.1.0 — Edición Portable para Windows x64
+DKeyTag v1.1.1 — Edición Portable para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -36,6 +36,9 @@ DKeyTag v1.1.0 — Edición Portable para Windows x64
    - Archivo vs Tag: '?' y ':' se conservan en el tag ID3v2.3; en Windows el
      archivo usa '¿' y ' - '.
    - Portada: incrustada en cada MP3 + archivo <Álbum>.png (siempre .PNG).
+   - Portada por default: al cargar se busca en línea (Bandcamp primero);
+     si la del .rar tiene mejor resolución, se queda esa. La fuente y la
+     resolución se ven en Etiquetas.
    - Discos múltiples: discnumber (TPOS) vacío; tag de pista consecutivo en todo
      el álbum; por defecto carpetas separadas CD 1 / CD 2.
 
@@ -44,7 +47,7 @@ DKeyTag v1.1.0 — Edición Portable para Windows x64
    - Archivos .rar utilizan 7-Zip, WinRAR/UnRAR o bsdtar instalado en Windows.
 
 5. INSTALADOR
-   También existe DKeyTag-Setup-1.1.0.exe: instala DKeyTag en tu
+   También existe DKeyTag-Setup-1.1.1.exe: instala DKeyTag en tu
    carpeta de usuario sin permisos de administrador y crea el
    acceso directo en el menú Inicio (y en el escritorio si lo
    eliges). El portable de esta carpeta sigue funcionando igual.

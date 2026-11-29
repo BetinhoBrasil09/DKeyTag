@@ -4,7 +4,7 @@ Aplicación de escritorio para Windows que organiza, convierte, etiqueta
 (ID3v2.3) y renombra discos MP3 de Metal y Dark Electro, con las reglas
 exactas de Betinho Brasil.
 
-**Versión:** 1.1.0 — PyQt6 + Mutagen, motor propio (sin Picard).
+**Versión:** 1.1.1 — PyQt6 + Mutagen, motor propio (sin Picard).
 
 ## Reglas (cerradas)
 
@@ -27,9 +27,9 @@ python tools/build_installer.py
 ```
 
 Genera el portable en `dist\DKeyTag-Portable\` y el instalador en
-`dist\DKeyTag-Setup-1.1.0.exe` (necesita Inno Setup 6 instalado).
+`dist\DKeyTag-Setup-1.1.1.exe` (necesita Inno Setup 6 instalado).
 También se compila solo en GitHub Actions al hacer push a `main`.
 
 ## Autoría
 
-Betinho Brasil — DKeyTag v1.1.0.
+Betinho Brasil — DKeyTag v1.1.1.

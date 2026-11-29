@@ -239,8 +239,12 @@ def format_album_name(raw_album: str) -> str:
         return ""
     step1 = clean_separators(raw_album, from_raw_filename=False)
     step2 = normalize_brackets(step1)
+    # Quitar marcadores de formato [EP] / [LP]: el álbum queda solo con su nombre.
+    # Las ediciones reales ([Remaster], [Deluxe]...) se conservan.
+    step3 = re.sub(r"\s*\[(?:EP|LP)\]", "", step2, flags=re.IGNORECASE)
+    step3 = re.sub(r"\s{2,}", " ", step3).strip()
     # Respetar nombres con puntos como 2.0 o Lost Alone [Remaster]
-    return dkeytag_title_case(step2)
+    return dkeytag_title_case(step3)
 
 
 def format_artist_name(raw_artist: str) -> str:

@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Especificación PyInstaller limpia para DKeyTag.exe v1.1.0."""
+"""Especificación PyInstaller limpia para DKeyTag.exe v1.1.1."""
 
 from pathlib import Path
 

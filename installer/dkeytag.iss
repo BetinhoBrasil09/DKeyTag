@@ -2,7 +2,7 @@
 ; Se compila DESPUÉS de tools/build_exe.py, que deja el portable en
 ; dist\DKeyTag-Portable\. No sustituye al portable: es ADEMÁS.
 ; Compilar con: python tools/build_installer.py
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppName "DKeyTag"
 
 [Setup]
@@ -27,7 +27,7 @@ SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
-InfoBeforeFile=..\dist\DKeyTag-Portable\LEEME-PORTABLE.txt
+InfoBeforeFile=info-instalador.txt
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"

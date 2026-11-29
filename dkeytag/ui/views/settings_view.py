@@ -79,6 +79,9 @@ class SettingsView(QWidget):
         self.cb_save_png.setChecked(settings.save_album_png)
         c2.layout().addWidget(self.cb_embed_cover)  # type: ignore[union-attr]
         c2.layout().addWidget(self.cb_save_png)  # type: ignore[union-attr]
+        self.cb_auto_cover = QCheckBox("Buscar portada en línea al cargar (se queda la de mayor resolución)")
+        self.cb_auto_cover.setChecked(settings.auto_cover_search)
+        c2.layout().addWidget(self.cb_auto_cover)  # type: ignore[union-attr]
         grid.addWidget(c2, 0, 1)
 
         # 3. Nombres y Convertidor
@@ -194,6 +197,7 @@ class SettingsView(QWidget):
     def save_to_settings(self) -> None:
         self.settings.embed_cover = self.cb_embed_cover.isChecked()
         self.settings.save_album_png = self.cb_save_png.isChecked()
+        self.settings.auto_cover_search = self.cb_auto_cover.isChecked()
         self.settings.converter_keep_original = self.cb_keep_orig.isChecked()
         self.settings.ripper_format = "MP3" if self.rip_format_combo.currentIndex() == 0 else "FLAC"
         self.settings.ripper_keep_flac_master = self.cb_rip_keep_flac.isChecked()
