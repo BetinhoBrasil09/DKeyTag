@@ -8,6 +8,7 @@ from pathlib import Path
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon, QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFileDialog,
     QFrame,
@@ -294,7 +295,6 @@ class MainWindow(QMainWindow):
             self.albums.extend(jobs)
             self.active_album = jobs[0]
             self._sync_views()
-            self._start_auto_cover_search(jobs)
             pill = f"Copia lista: {len(self.albums)} disco(s) en lote"
             if limit_logs:
                 pill += (
@@ -319,6 +319,12 @@ class MainWindow(QMainWindow):
                 f"Lote completo ({MAX_ALBUMS_PER_BATCH} discos) • "
                 f"{len(limit_logs)} no cargado(s)"
             )
+        # v1.1.4: la búsqueda de portada arranca DESPUÉS de los diálogos
+        # de la carga (multidisco y límite). Antes arrancaba antes del
+        # diálogo de límite y un hilo podía reconstruir las vistas
+        # mientras el modal seguía abierto: en Windows eso cerraba la app.
+        if jobs:
+            self._start_auto_cover_search(jobs)
 
     def _start_auto_cover_search(self, jobs: list[AlbumJob]) -> None:
         """Busca en segundo plano una portada en línea mejor que la local.
@@ -362,14 +368,24 @@ class MainWindow(QMainWindow):
             alb.cover_width = candidate.width
             alb.cover_height = candidate.height
             alb.cover_source = candidate.provider
-            self._sync_views()
             self.status_pill.setText(
                 f"Portada mejorada: {candidate.provider} {candidate.width}×{candidate.height}"
             )
+            # v1.1.4: con un diálogo modal abierto no se reconstruyen las
+            # vistas; el dato ya quedó guardado y el próximo _sync_views
+            # (cambiar de disco, otra portada) lo muestra. Reconstruir
+            # bajo un modal cerraba la app en Windows al rebasar el lote.
+            if QApplication.activeModalWidget() is None:
+                self._sync_views()
             return
 
     def _on_auto_cover_finished(self, album_id: str) -> None:
-        self._cover_workers.pop(album_id, None)
+        # v1.1.4: borrar el hilo de forma segura. Antes se sacaba del
+        # diccionario y Python podía destruir el QThread mientras aún
+        # se apagaba (cover_finished se emite DENTRO de run()).
+        worker = self._cover_workers.pop(album_id, None)
+        if worker is not None:
+            worker.deleteLater()
 
     def _choose_files(self) -> None:
         exts = " ".join(f"*{e}" for e in sorted(AUDIO_EXTENSIONS))

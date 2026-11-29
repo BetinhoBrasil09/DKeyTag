@@ -548,11 +548,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_3() -> None:
-    """v1.1.3: la versión de la app sube a 1.1.3 (limpieza + feat.)."""
+def test_app_version_is_1_1_4() -> None:
+    """v1.1.4: la versión de la app sube a 1.1.4 (cierre al rebasar el lote)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.3"
+    assert APP_VERSION == "1.1.4"
 
 
 
@@ -646,3 +646,116 @@ def test_write_mp3_without_cover_removes_old_apic(tmp_path: Path) -> None:
     )
     tags = ID3(src)
     assert "APIC" not in {k.split(":", 1)[0] for k in tags.keys()}
+
+
+
+def test_cover_search_starts_after_limit_dialog(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.4: con >20 discos la búsqueda de portada arranca DESPUÉS del diálogo de límite."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    order: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        staticmethod(lambda *a, **k: order.append("limit_dialog") or 0),
+    )
+    monkeypatch.setattr(
+        MainWindow, "_start_auto_cover_search",
+        lambda self, jobs: order.append("cover_search"),
+    )
+    parent = tmp_path / "lote"
+    for i in range(1, 22):
+        _make_dummy_mp3(parent / f"Álbum {i:02d}" / "01 Pista.mp3")
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    win.ingest_paths([parent])
+    assert len(win.albums) == 20
+    assert "no cargado(s)" in win.status_pill.text()
+    assert order == ["limit_dialog", "cover_search"]
+    win.close()
+
+
+def test_auto_cover_found_skips_sync_while_modal(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.4: una portada que llega con un modal abierto guarda el dato pero no reconstruye las vistas."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from dkeytag.models import CoverCandidate
+    from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        staticmethod(lambda *a, **k: 0),
+    )
+    parent = tmp_path / "lote"
+    _make_dummy_mp3(parent / "Álbum 01" / "01 Pista.mp3")
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    win.settings.auto_cover_search = False
+    win.ingest_paths([parent])
+    alb = win.albums[0]
+    alb.cover_bytes = _make_dummy_png_bytes()
+    sync_calls: list[str] = []
+    monkeypatch.setattr(win, "_sync_views", lambda: sync_calls.append("sync"))
+    # Con un modal abierto: se guarda la portada, no se reconstruye.
+    monkeypatch.setattr(
+        QApplication, "activeModalWidget", staticmethod(lambda: object())
+    )
+    expected = CoverAutoSearchWorker.signature_for(alb.cover_bytes)
+    cand = CoverCandidate(
+        provider="Bandcamp", title="x", url="http://x",
+        width=1200, height=1200, image_bytes=_make_dummy_png_bytes((10, 20, 30)),
+    )
+    win._on_auto_cover_found(alb.id, cand, expected)
+    assert alb.cover_bytes == cand.image_bytes
+    assert sync_calls == []
+    # Sin modal: sí se reconstruye.
+    monkeypatch.setattr(
+        QApplication, "activeModalWidget", staticmethod(lambda: None)
+    )
+    expected2 = CoverAutoSearchWorker.signature_for(alb.cover_bytes)
+    cand2 = CoverCandidate(
+        provider="Discogs", title="x", url="http://x",
+        width=1400, height=1400, image_bytes=_make_dummy_png_bytes((40, 50, 60)),
+    )
+    win._on_auto_cover_found(alb.id, cand2, expected2)
+    assert sync_calls == ["sync"]
+    win.close()
+
+
+def test_auto_cover_finished_uses_delete_later(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.4: al terminar, el hilo de portada se borra con deleteLater(), no al instante."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    worker = CoverAutoSearchWorker(
+        album_id="a1", artist="X", album="Y",
+        local_width=0, local_height=0, local_signature="",
+    )
+    win._cover_workers["a1"] = worker
+    deleted: list[str] = []
+    monkeypatch.setattr(worker, "deleteLater", lambda: deleted.append("later"))
+    win._on_auto_cover_finished("a1")
+    assert "a1" not in win._cover_workers
+    assert deleted == ["later"]
+    win.close()
+
+
+def test_crash_logging_installs_error_log(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.4: al arrancar, el registro de errores deja dkeytag-error.log en DKeyTag-Data."""
+    from dkeytag.main import _install_crash_logging
+
+    monkeypatch.setattr("dkeytag.main.get_data_dir", lambda: tmp_path / "DKeyTag-Data")
+    (tmp_path / "DKeyTag-Data").mkdir(parents=True, exist_ok=True)
+    log_path = _install_crash_logging()
+    assert log_path is not None
+    assert log_path.name == "dkeytag-error.log"
+    assert log_path.exists()
