@@ -517,3 +517,32 @@ def test_generate_assets_logo_has_no_text() -> None:
 def test_auto_cover_search_default_on() -> None:
     """v1.1.1: la búsqueda automática de portada viene activada por default."""
     assert AppSettings().auto_cover_search is True
+
+
+def test_batch_limit_enforced_at_ingest(tmp_path: Path) -> None:
+    """v1.1.1: el lote admite máximo 20 discos; el 21.º se rechaza sin copiar."""
+    from dkeytag.core.workspace import MAX_ALBUMS_PER_BATCH, WorkspaceManager
+
+    assert MAX_ALBUMS_PER_BATCH == 20
+    parent = tmp_path / "lote"
+    for i in range(1, 22):
+        _make_dummy_mp3(parent / f"Álbum {i:02d}" / "01 Pista.mp3")
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    jobs, logs = ws.ingest_paths([parent], settings)
+    assert len(jobs) == 20
+    assert any("Límite de lote" in log for log in logs)
+    # Sin copias huérfanas del disco rechazado en trabajo/.
+    assert len(list(ws.session_dir.iterdir())) == 20
+    # Con 19 ya cargados, solo entra 1 más.
+    jobs2, logs2 = ws.ingest_paths([parent], settings, existing_count=19)
+    assert len(jobs2) == 1
+    assert any("Límite de lote" in log for log in logs2)
+    ws.cleanup_session()
+
+
+def test_cover_search_max_concurrent() -> None:
+    """v1.1.1: como mucho 4 búsquedas de portada en línea a la vez."""
+    from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
+
+    assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4

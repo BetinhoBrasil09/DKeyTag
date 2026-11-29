@@ -39,6 +39,8 @@ DKeyTag v1.1.1 — Edición Portable para Windows x64
    - Portada por default: al cargar se busca en línea (Bandcamp primero);
      si la del .rar tiene mejor resolución, se queda esa. La fuente y la
      resolución se ven en Etiquetas.
+   - Lote: máximo 20 discos a la vez; si cargas más, DKeyTag te avisa y los
+     demás van en otro lote.
    - Discos múltiples: discnumber (TPOS) vacío; tag de pista consecutivo en todo
      el álbum; por defecto carpetas separadas CD 1 / CD 2.
 

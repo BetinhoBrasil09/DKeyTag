@@ -1,6 +1,6 @@
 ================================================================================
 DKeyTag v1.1.1 — CÓDIGO FUENTE COMPLETO Y VERIFICADO
-Fecha: 2026-11-28 17:58
+Fecha: 2026-11-28 18:31
 Eslogan: "Cada detalle en su lugar."
 Qué hace: Aplicación de escritorio Windows (.exe) 100% nueva para organizar,
           convertir, etiquetar (ID3v2.3) y renombrar discos MP3 de Metal y Dark Electro.
@@ -25,7 +25,7 @@ Regla de integridad: Contiene el 100% verbatim de todos los módulos, vistas,
 13. dkeytag/core/formatting.py  (334 líneas, 10961 bytes)
 14. dkeytag/core/multidisc.py  (83 líneas, 3265 bytes)
 15. dkeytag/core/tagger_engine.py  (208 líneas, 6824 bytes)
-16. dkeytag/core/workspace.py  (483 líneas, 20498 bytes)
+16. dkeytag/core/workspace.py  (513 líneas, 21953 bytes)
 17. dkeytag/main.py  (55 líneas, 1541 bytes)
 18. dkeytag/models.py  (147 líneas, 3739 bytes)
 19. dkeytag/services/__init__.py  (1 líneas, 94 bytes)
@@ -34,7 +34,7 @@ Regla de integridad: Contiene el 100% verbatim de todos los módulos, vistas,
 22. dkeytag/services/external_links.py  (60 líneas, 1917 bytes)
 23. dkeytag/services/musicbrainz_client.py  (169 líneas, 6823 bytes)
 24. dkeytag/ui/__init__.py  (1 líneas, 49 bytes)
-25. dkeytag/ui/cover_search_worker.py  (66 líneas, 2151 bytes)
+25. dkeytag/ui/cover_search_worker.py  (73 líneas, 2502 bytes)
 26. dkeytag/ui/dialogs/__init__.py  (1 líneas, 41 bytes)
 27. dkeytag/ui/dialogs/about_dialog.py  (79 líneas, 2840 bytes)
 28. dkeytag/ui/dialogs/confirm_save_dialog.py  (156 líneas, 5593 bytes)
@@ -43,7 +43,7 @@ Regla de integridad: Contiene el 100% verbatim de todos los módulos, vistas,
 31. dkeytag/ui/dialogs/preview_changes_dialog.py  (120 líneas, 4694 bytes)
 32. dkeytag/ui/dialogs/rip_cd_dialog.py  (224 líneas, 8488 bytes)
 33. dkeytag/ui/icons.py  (48 líneas, 4444 bytes)
-34. dkeytag/ui/main_window.py  (640 líneas, 27157 bytes)
+34. dkeytag/ui/main_window.py  (646 líneas, 27419 bytes)
 35. dkeytag/ui/theme.py  (369 líneas, 8804 bytes)
 36. dkeytag/ui/views/__init__.py  (1 líneas, 99 bytes)
 37. dkeytag/ui/views/collection_view.py  (251 líneas, 10180 bytes)
@@ -51,11 +51,11 @@ Regla de integridad: Contiene el 100% verbatim de todos los módulos, vistas,
 39. dkeytag/ui/views/settings_view.py  (214 líneas, 9953 bytes)
 40. dkeytag/ui/views/tags_view.py  (470 líneas, 19496 bytes)
 41. dkeytag/ui/views/tools_view.py  (325 líneas, 12026 bytes)
-42. tools/build_exe.py  (97 líneas, 4100 bytes)
+42. tools/build_exe.py  (99 líneas, 4208 bytes)
 43. tools/build_installer.py  (75 líneas, 2379 bytes)
 44. tools/generate_assets.py  (154 líneas, 6472 bytes)
 45. tools/generate_full_code_txt.py  (91 líneas, 3310 bytes)
-46. tests/test_dkeytag_suite.py  (519 líneas, 20767 bytes)
+46. tests/test_dkeytag_suite.py  (548 líneas, 21996 bytes)
 47. installer/dkeytag.iss  (50 líneas, 1911 bytes)
 48. installer/info-instalador.txt  (34 líneas, 1790 bytes)
 --------------------------------------------------------------------------------
@@ -1702,7 +1702,7 @@ def write_mp3_id3v23(
 
 ================================================================================
 ARCHIVO 16/48: dkeytag/core/workspace.py
-Tamaño: 483 líneas | 20498 bytes
+Tamaño: 513 líneas | 21953 bytes
 ================================================================================
 """Gestor de sandbox de copias de trabajo, ingesta de lotes y guardado seguro."""
 
@@ -1739,6 +1739,24 @@ from dkeytag.core.tagger_engine import (
     write_mp3_id3v23,
 )
 from dkeytag.models import AlbumJob, TrackItem
+
+
+# Máximo de discos en un lote a la vez (decisión 2026-11-28, v1.1.1).
+# Por qué 20: las portadas viven en RAM como PNG (hasta ~4 MB cada una a
+# 1400×1400, o sea ~80 MB con 20 discos); el diálogo «Guardar lote
+# completo» sigue siendo legible; y la búsqueda automática de portada
+# lanza un hilo por disco (frenada además a 4 simultáneas). Cada disco se
+# copia a trabajo/ (~50-150 MB por disco), así que el límite real de fondo
+# es el espacio en disco, no el número de discos.
+MAX_ALBUMS_PER_BATCH = 20
+
+
+def _batch_limit_log(label: str) -> str:
+    """Aviso estable (la ventana lo detecta por el prefijo) al rebasar el lote."""
+    return (
+        f"Límite de lote ({MAX_ALBUMS_PER_BATCH} discos): no se cargó '{label}' — "
+        "cárgalo en otro lote."
+    )
 
 
 def album_save_blockers(album: AlbumJob) -> list[str]:
@@ -1909,6 +1927,7 @@ class WorkspaceManager:
         paths: list[Path],
         settings: AppSettings,
         password_provider: Callable[[Path], str | None] | None = None,
+        existing_count: int = 0,
     ) -> tuple[list[AlbumJob], list[str]]:
         """Ingesta archivos sueltos, carpetas o .zip/.rar copiando SIEMPRE a trabajo seguro."""
         jobs: list[AlbumJob] = []
@@ -1922,6 +1941,9 @@ class WorkspaceManager:
                 continue
 
             if p.is_file() and p.suffix.lower() in (".zip", ".rar"):
+                if existing_count + len(jobs) >= MAX_ALBUMS_PER_BATCH:
+                    logs.append(_batch_limit_log(p.stem))
+                    continue
                 work_dir = self._new_album_workdir(p.stem)
                 extract_dir = work_dir / "origen"
                 pwd: str | None = None
@@ -1971,6 +1993,9 @@ class WorkspaceManager:
                     album_folders = sub_dirs
 
                 for folder in album_folders:
+                    if existing_count + len(jobs) >= MAX_ALBUMS_PER_BATCH:
+                        logs.append(_batch_limit_log(folder.name))
+                        continue
                     folder_audio = [
                         f for f in folder.rglob("*")
                         if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS
@@ -1983,7 +2008,10 @@ class WorkspaceManager:
                         ]
                         if nested_archives:
                             sub_jobs, sub_logs = self.ingest_paths(
-                                nested_archives, settings, password_provider=password_provider
+                                nested_archives,
+                                settings,
+                                password_provider=password_provider,
+                                existing_count=existing_count + len(jobs),
                             )
                             jobs.extend(sub_jobs)
                             logs.extend(sub_logs)
@@ -2024,7 +2052,7 @@ class WorkspaceManager:
             else:
                 logs.append(f"Archivo ignorado (no es audio ni archivo comprimido): {p.name}")
 
-        if loose_audio:
+        if loose_audio and existing_count + len(jobs) < MAX_ALBUMS_PER_BATCH:
             work_dir = self._new_album_workdir(loose_audio[0].parent.name or "Pistas")
             copied_pairs = []
             for src_file in loose_audio:
@@ -2041,6 +2069,8 @@ class WorkspaceManager:
             )
             jobs.append(job)
             logs.append(f"Copiadas {len(loose_audio)} pistas sueltas a copia de trabajo.")
+        elif loose_audio:
+            logs.append(_batch_limit_log(loose_audio[0].parent.name or "Pistas"))
 
         return jobs, logs
 
@@ -2930,7 +2960,7 @@ Tamaño: 1 líneas | 49 bytes
 
 ================================================================================
 ARCHIVO 25/48: dkeytag/ui/cover_search_worker.py
-Tamaño: 66 líneas | 2151 bytes
+Tamaño: 73 líneas | 2502 bytes
 ================================================================================
 """Hilo de búsqueda automática de portada al cargar un disco (DKeyTag v1.1.1).
 
@@ -2945,7 +2975,7 @@ from __future__ import annotations
 
 import hashlib
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QSemaphore, QThread, pyqtSignal
 
 from dkeytag.services.cover_auto import auto_search_online_cover, pick_better_cover
 
@@ -2953,6 +2983,11 @@ from dkeytag.services.cover_auto import auto_search_online_cover, pick_better_co
 class CoverAutoSearchWorker(QThread):
     cover_found = pyqtSignal(str, object, str)  # album_id, CoverCandidate, firma local
     cover_finished = pyqtSignal(str)  # album_id
+
+    # Máximo de búsquedas en línea simultáneas (v1.1.1): con 20 discos en lote,
+    # sin este freno habría 20 hilos pidiendo a Bandcamp/Discogs a la vez.
+    MAX_CONCURRENT_SEARCHES = 4
+    _SEARCH_SEMAPHORE = QSemaphore(MAX_CONCURRENT_SEARCHES)
 
     def __init__(
         self,
@@ -2982,6 +3017,7 @@ class CoverAutoSearchWorker(QThread):
         return hashlib.sha256(cover_bytes).hexdigest()
 
     def run(self) -> None:
+        self._SEARCH_SEMAPHORE.acquire()
         try:
             online = auto_search_online_cover(
                 self.artist,
@@ -2997,6 +3033,7 @@ class CoverAutoSearchWorker(QThread):
         except Exception:
             pass
         finally:
+            self._SEARCH_SEMAPHORE.release()
             self.cover_finished.emit(self.album_id)
 
 ================================================================================
@@ -3988,7 +4025,7 @@ def svg_icon(name: str, color: str = "#F1F2F3", size: int = 18) -> QIcon:
 
 ================================================================================
 ARCHIVO 34/48: dkeytag/ui/main_window.py
-Tamaño: 640 líneas | 27157 bytes
+Tamaño: 646 líneas | 27419 bytes
 ================================================================================
 """Ventana principal de DKeyTag con menú exacto de 5 pestañas y barra de seguridad."""
 
@@ -4272,7 +4309,10 @@ class MainWindow(QMainWindow):
 
     def ingest_paths(self, paths: list[Path]) -> None:
         jobs, logs = self.workspace.ingest_paths(
-            paths, self.settings, password_provider=self._ask_archive_password
+            paths,
+            self.settings,
+            password_provider=self._ask_archive_password,
+            existing_count=len(self.albums),
         )
         if jobs:
             self.albums.extend(jobs)
@@ -4290,6 +4330,9 @@ class MainWindow(QMainWindow):
                 )
         elif logs:
             QMessageBox.warning(self, APP_NAME, "\n".join(logs))
+        limit_logs = [log for log in logs if log.startswith("Límite de lote")]
+        if jobs and limit_logs:
+            QMessageBox.warning(self, "Límite de lote", "\n".join(limit_logs))
 
     def _start_auto_cover_search(self, jobs: list[AlbumJob]) -> None:
         """Busca en segundo plano una portada en línea mejor que la local.
@@ -6584,7 +6627,7 @@ class ToolsView(QWidget):
 
 ================================================================================
 ARCHIVO 42/48: tools/build_exe.py
-Tamaño: 97 líneas | 4100 bytes
+Tamaño: 99 líneas | 4208 bytes
 ================================================================================
 """Compilador portable de DKeyTag.exe v1.1.1 para Windows x64."""
 
@@ -6627,6 +6670,8 @@ DKeyTag v1.1.1 — Edición Portable para Windows x64
    - Portada por default: al cargar se busca en línea (Bandcamp primero);
      si la del .rar tiene mejor resolución, se queda esa. La fuente y la
      resolución se ven en Etiquetas.
+   - Lote: máximo 20 discos a la vez; si cargas más, DKeyTag te avisa y los
+     demás van en otro lote.
    - Discos múltiples: discnumber (TPOS) vacío; tag de pista consecutivo en todo
      el álbum; por defecto carpetas separadas CD 1 / CD 2.
 
@@ -7021,7 +7066,7 @@ if __name__ == "__main__":
 
 ================================================================================
 ARCHIVO 46/48: tests/test_dkeytag_suite.py
-Tamaño: 519 líneas | 20767 bytes
+Tamaño: 548 líneas | 21996 bytes
 ================================================================================
 """Suite integral de pruebas de DKeyTag v1.1.1.
 
@@ -7542,6 +7587,35 @@ def test_generate_assets_logo_has_no_text() -> None:
 def test_auto_cover_search_default_on() -> None:
     """v1.1.1: la búsqueda automática de portada viene activada por default."""
     assert AppSettings().auto_cover_search is True
+
+
+def test_batch_limit_enforced_at_ingest(tmp_path: Path) -> None:
+    """v1.1.1: el lote admite máximo 20 discos; el 21.º se rechaza sin copiar."""
+    from dkeytag.core.workspace import MAX_ALBUMS_PER_BATCH, WorkspaceManager
+
+    assert MAX_ALBUMS_PER_BATCH == 20
+    parent = tmp_path / "lote"
+    for i in range(1, 22):
+        _make_dummy_mp3(parent / f"Álbum {i:02d}" / "01 Pista.mp3")
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    jobs, logs = ws.ingest_paths([parent], settings)
+    assert len(jobs) == 20
+    assert any("Límite de lote" in log for log in logs)
+    # Sin copias huérfanas del disco rechazado en trabajo/.
+    assert len(list(ws.session_dir.iterdir())) == 20
+    # Con 19 ya cargados, solo entra 1 más.
+    jobs2, logs2 = ws.ingest_paths([parent], settings, existing_count=19)
+    assert len(jobs2) == 1
+    assert any("Límite de lote" in log for log in logs2)
+    ws.cleanup_session()
+
+
+def test_cover_search_max_concurrent() -> None:
+    """v1.1.1: como mucho 4 búsquedas de portada en línea a la vez."""
+    from dkeytag.ui.cover_search_worker import CoverAutoSearchWorker
+
+    assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 ================================================================================
 ARCHIVO 47/48: installer/dkeytag.iss

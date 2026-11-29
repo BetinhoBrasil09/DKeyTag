@@ -35,6 +35,24 @@ from dkeytag.core.tagger_engine import (
 from dkeytag.models import AlbumJob, TrackItem
 
 
+# Máximo de discos en un lote a la vez (decisión 2026-11-28, v1.1.1).
+# Por qué 20: las portadas viven en RAM como PNG (hasta ~4 MB cada una a
+# 1400×1400, o sea ~80 MB con 20 discos); el diálogo «Guardar lote
+# completo» sigue siendo legible; y la búsqueda automática de portada
+# lanza un hilo por disco (frenada además a 4 simultáneas). Cada disco se
+# copia a trabajo/ (~50-150 MB por disco), así que el límite real de fondo
+# es el espacio en disco, no el número de discos.
+MAX_ALBUMS_PER_BATCH = 20
+
+
+def _batch_limit_log(label: str) -> str:
+    """Aviso estable (la ventana lo detecta por el prefijo) al rebasar el lote."""
+    return (
+        f"Límite de lote ({MAX_ALBUMS_PER_BATCH} discos): no se cargó '{label}' — "
+        "cárgalo en otro lote."
+    )
+
+
 def album_save_blockers(album: AlbumJob) -> list[str]:
     """Bloqueos duros antes de guardar un disco.
 
@@ -203,6 +221,7 @@ class WorkspaceManager:
         paths: list[Path],
         settings: AppSettings,
         password_provider: Callable[[Path], str | None] | None = None,
+        existing_count: int = 0,
     ) -> tuple[list[AlbumJob], list[str]]:
         """Ingesta archivos sueltos, carpetas o .zip/.rar copiando SIEMPRE a trabajo seguro."""
         jobs: list[AlbumJob] = []
@@ -216,6 +235,9 @@ class WorkspaceManager:
                 continue
 
             if p.is_file() and p.suffix.lower() in (".zip", ".rar"):
+                if existing_count + len(jobs) >= MAX_ALBUMS_PER_BATCH:
+                    logs.append(_batch_limit_log(p.stem))
+                    continue
                 work_dir = self._new_album_workdir(p.stem)
                 extract_dir = work_dir / "origen"
                 pwd: str | None = None
@@ -265,6 +287,9 @@ class WorkspaceManager:
                     album_folders = sub_dirs
 
                 for folder in album_folders:
+                    if existing_count + len(jobs) >= MAX_ALBUMS_PER_BATCH:
+                        logs.append(_batch_limit_log(folder.name))
+                        continue
                     folder_audio = [
                         f for f in folder.rglob("*")
                         if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS
@@ -277,7 +302,10 @@ class WorkspaceManager:
                         ]
                         if nested_archives:
                             sub_jobs, sub_logs = self.ingest_paths(
-                                nested_archives, settings, password_provider=password_provider
+                                nested_archives,
+                                settings,
+                                password_provider=password_provider,
+                                existing_count=existing_count + len(jobs),
                             )
                             jobs.extend(sub_jobs)
                             logs.extend(sub_logs)
@@ -318,7 +346,7 @@ class WorkspaceManager:
             else:
                 logs.append(f"Archivo ignorado (no es audio ni archivo comprimido): {p.name}")
 
-        if loose_audio:
+        if loose_audio and existing_count + len(jobs) < MAX_ALBUMS_PER_BATCH:
             work_dir = self._new_album_workdir(loose_audio[0].parent.name or "Pistas")
             copied_pairs = []
             for src_file in loose_audio:
@@ -335,6 +363,8 @@ class WorkspaceManager:
             )
             jobs.append(job)
             logs.append(f"Copiadas {len(loose_audio)} pistas sueltas a copia de trabajo.")
+        elif loose_audio:
+            logs.append(_batch_limit_log(loose_audio[0].parent.name or "Pistas"))
 
         return jobs, logs
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 
-from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtCore import QSemaphore, QThread, pyqtSignal
 
 from dkeytag.services.cover_auto import auto_search_online_cover, pick_better_cover
 
@@ -19,6 +19,11 @@ from dkeytag.services.cover_auto import auto_search_online_cover, pick_better_co
 class CoverAutoSearchWorker(QThread):
     cover_found = pyqtSignal(str, object, str)  # album_id, CoverCandidate, firma local
     cover_finished = pyqtSignal(str)  # album_id
+
+    # Máximo de búsquedas en línea simultáneas (v1.1.1): con 20 discos en lote,
+    # sin este freno habría 20 hilos pidiendo a Bandcamp/Discogs a la vez.
+    MAX_CONCURRENT_SEARCHES = 4
+    _SEARCH_SEMAPHORE = QSemaphore(MAX_CONCURRENT_SEARCHES)
 
     def __init__(
         self,
@@ -48,6 +53,7 @@ class CoverAutoSearchWorker(QThread):
         return hashlib.sha256(cover_bytes).hexdigest()
 
     def run(self) -> None:
+        self._SEARCH_SEMAPHORE.acquire()
         try:
             online = auto_search_online_cover(
                 self.artist,
@@ -63,4 +69,5 @@ class CoverAutoSearchWorker(QThread):
         except Exception:
             pass
         finally:
+            self._SEARCH_SEMAPHORE.release()
             self.cover_finished.emit(self.album_id)

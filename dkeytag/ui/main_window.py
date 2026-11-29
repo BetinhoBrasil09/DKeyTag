@@ -280,7 +280,10 @@ class MainWindow(QMainWindow):
 
     def ingest_paths(self, paths: list[Path]) -> None:
         jobs, logs = self.workspace.ingest_paths(
-            paths, self.settings, password_provider=self._ask_archive_password
+            paths,
+            self.settings,
+            password_provider=self._ask_archive_password,
+            existing_count=len(self.albums),
         )
         if jobs:
             self.albums.extend(jobs)
@@ -298,6 +301,9 @@ class MainWindow(QMainWindow):
                 )
         elif logs:
             QMessageBox.warning(self, APP_NAME, "\n".join(logs))
+        limit_logs = [log for log in logs if log.startswith("Límite de lote")]
+        if jobs and limit_logs:
+            QMessageBox.warning(self, "Límite de lote", "\n".join(limit_logs))
 
     def _start_auto_cover_search(self, jobs: list[AlbumJob]) -> None:
         """Busca en segundo plano una portada en línea mejor que la local.
