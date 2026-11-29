@@ -1,4 +1,4 @@
-"""Suite integral de pruebas de DKeyTag v1.1.2.
+"""Suite integral de pruebas de DKeyTag v1.1.3.
 
 Verifica:
 - Todas las reglas de formateo y renombrado de pistas.
@@ -548,8 +548,101 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_2() -> None:
-    """v1.1.2: la versión de la app sube a 1.1.2 (píldora del lote)."""
+def test_app_version_is_1_1_3() -> None:
+    """v1.1.3: la versión de la app sube a 1.1.3 (limpieza + feat.)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.2"
+    assert APP_VERSION == "1.1.3"
+
+
+
+def test_strip_feat_from_artist() -> None:
+    """v1.1.3: el feat. se corta del artista; el título no se toca."""
+    from dkeytag.core.formatting import format_artist_name, strip_feat_from_artist
+
+    assert strip_feat_from_artist("Broken Veins feat. Guest") == "Broken Veins"
+    assert strip_feat_from_artist("Broken Veins (feat. Guest)") == "Broken Veins"
+    assert strip_feat_from_artist("Broken Veins [Feat. Guest]") == "Broken Veins"
+    assert strip_feat_from_artist("Broken Veins ft. Guest") == "Broken Veins"
+    assert strip_feat_from_artist("Broken Veins featuring Guest") == "Broken Veins"
+    assert strip_feat_from_artist("Broken Veins") == "Broken Veins"
+    assert format_artist_name("Broken Veins feat. Guest") == "Broken Veins"
+    # El título conserva el feat. entre corchetes (regla aparte, sin tocar).
+    assert format_tag_title("the last day (feat. guest)") == "The Last Day [Feat. Guest]"
+
+
+def test_write_mp3_strips_extra_frames_and_feat(tmp_path: Path) -> None:
+    """v1.1.3: al guardar solo quedan TIT2/TPE1/TPE2/TALB/TDRC/TRCK/TCON/APIC.
+    El año se escribe como TYER y Mutagen lo guarda como TDRC en v2.3."""
+    from mutagen.id3 import COMM, TCOM, TCOP, TENC, TEXT, TKEY, TPE3, TPE4, TPUB, TXXX, USLT
+    from mutagen.id3 import TBPM, TCMP, TMED
+
+    from dkeytag.core.tagger_engine import read_audio_metadata
+
+    src = tmp_path / "03 The Last Day.mp3"
+    _make_dummy_mp3(src)
+    dirty = ID3()
+    dirty.add(TCOM(encoding=3, text="Alguien"))
+    dirty.add(TPE3(encoding=3, text="Director"))
+    dirty.add(TPE4(encoding=3, text="Remezclador"))
+    dirty.add(TPUB(encoding=3, text="Editorial"))
+    dirty.add(TCOP(encoding=3, text="2026 Alguien"))
+    dirty.add(TBPM(encoding=3, text="140"))
+    dirty.add(TENC(encoding=3, text="Lame"))
+    dirty.add(TEXT(encoding=3, text="Letrista"))
+    dirty.add(TKEY(encoding=3, text="Am"))
+    dirty.add(TCMP(encoding=3, text="1"))
+    dirty.add(TMED(encoding=3, text="CD"))
+    dirty.add(TXXX(encoding=3, desc="discnumber", text="1"))
+    dirty.add(COMM(encoding=3, lang="eng", desc="", text="comentario"))
+    dirty.add(USLT(encoding=3, lang="eng", desc="", text="letra"))
+    dirty.save(src, v2_version=3, v1=0)
+
+    write_mp3_id3v23(
+        src,
+        title="The Last Day [Feat. Guest]",
+        artist="Broken Veins feat. Guest",
+        album_artist="Broken Veins feat. Guest",
+        album="Desolate Soul",
+        year="2026",
+        genre="Black Metal",
+        track_str="3/11",
+        cover_png_bytes=_make_dummy_png_bytes(),
+        embed_cover=True,
+    )
+    tags = ID3(src)
+    kept = {k.split(":", 1)[0] for k in tags.keys()}
+    assert kept == {"TIT2", "TPE1", "TPE2", "TALB", "TDRC", "TRCK", "TCON", "APIC"}
+    assert tags["TPE1"].text == ["Broken Veins"]
+    assert tags["TPE2"].text == ["Broken Veins"]
+    assert tags["TIT2"].text == ["The Last Day [Feat. Guest]"]
+    assert tags["TRCK"].text == ["3/11"]
+    # Al releer, el artista ya viene limpio.
+    meta = read_audio_metadata(src)
+    assert meta["artist"] == "Broken Veins"
+    assert meta["album_artist"] == "Broken Veins"
+
+
+def test_write_mp3_without_cover_removes_old_apic(tmp_path: Path) -> None:
+    """v1.1.3: sin portada a incrustar, una APIC vieja tampoco sobrevive."""
+    from mutagen.id3 import APIC
+
+    src = tmp_path / "01 Prueba.mp3"
+    _make_dummy_mp3(src)
+    dirty = ID3()
+    dirty.add(APIC(encoding=0, mime="image/png", type=3, desc="Cover", data=_make_dummy_png_bytes()))
+    dirty.save(src, v2_version=3, v1=0)
+    write_mp3_id3v23(
+        src,
+        title="Prueba",
+        artist="Egata",
+        album_artist="Egata",
+        album="Nightwail",
+        year="2026",
+        genre="Black Metal",
+        track_str="1/1",
+        cover_png_bytes=b"",
+        embed_cover=False,
+    )
+    tags = ID3(src)
+    assert "APIC" not in {k.split(":", 1)[0] for k in tags.keys()}

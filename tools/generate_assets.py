@@ -1,4 +1,4 @@
-"""Generador de identidad visual Propuesta A para DKeyTag v1.1.2.
+"""Generador de identidad visual Propuesta A para DKeyTag v1.1.3.
 
 Genera todos los archivos vectoriales (SVG), PNG maestros e icono Windows (.ico)
 en assets/:

@@ -13,6 +13,8 @@ from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4
 from PIL import Image
 
+from dkeytag.core.formatting import format_artist_name, strip_feat_from_artist
+
 
 def convert_image_to_png_bytes(source: bytes | Path) -> tuple[bytes, int, int]:
     """Convierte cualquier imagen (JPG, WebP, BMP, PNG) a PNG real y devuelve (bytes, w, h)."""
@@ -119,8 +121,8 @@ def read_audio_metadata(path: Path) -> dict[str, Any]:
     if easy is not None and getattr(easy, "tags", None):
         tags = easy.tags
         info["title"] = _first_str(tags.get("title"))
-        info["artist"] = _first_str(tags.get("artist"))
-        info["album_artist"] = _first_str(tags.get("albumartist")) or info["artist"]
+        info["artist"] = format_artist_name(_first_str(tags.get("artist")))
+        info["album_artist"] = format_artist_name(_first_str(tags.get("albumartist"))) or info["artist"]
         info["album"] = _first_str(tags.get("album"))
         date_val = _first_str(tags.get("date")) or _first_str(tags.get("originaldate"))
         info["year"] = date_val[:4] if len(date_val) >= 4 else date_val
@@ -156,25 +158,38 @@ def write_mp3_id3v23(
     - Género compuesto con '/' tal cual.
     - discnumber / totaldiscs (TPOS) borrado siempre si clear_discnumber=True.
     - Portada incrustada en formato PNG.
+    - v1.1.3 lista blanca: al guardar SOLO quedan TIT2, TPE1, TPE2, TALB,
+      TYER (que Mutagen guarda como TDRC en v2.3), TRCK, TCON y la portada APIC. Todo lo demás que trajera el
+      archivo original (TCOM, TPE3, TPE4, TPUB, TCOP, TBPM, TENC, TEXT,
+      TKEY, TCMP, TMED, TXXX, COMM, USLT, UFID, PRIV, POPM, GEOB…)
+      (El TDRC viejo también se borra antes de reescribir el año.)
+      se borra. La limpieza NO es retroactiva: solo limpia al guardar.
+    - v1.1.3 feat.: artista e intérprete del álbum quedan solo con la
+      banda; el [Feat. X] vive solo en el título, que no se toca.
     """
+    # v1.1.3: el [Feat.] nunca llega a TPE1/TPE2, ni aunque venga en el tag
+    # original, en MusicBrainz o escrito a mano en Etiquetas.
+    artist = strip_feat_from_artist(artist)
+    album_artist = strip_feat_from_artist(album_artist) or artist
+
     try:
         tags = ID3(mp3_path)
     except ID3NoHeaderError:
         tags = ID3()
 
-    # Limpiar tramas que reescribimos para evitar duplicados o residuos
-    for frame_id in ("TIT2", "TPE1", "TPE2", "TALB", "TYER", "TDRC", "TRCK", "TCON"):
+    # v1.1.3 lista blanca: solo sobreviven las 7 tramas de texto que
+    # DKeyTag escribe (y TPOS solo si clear_discnumber=False, por respeto
+    # a ese ajuste). La portada APIC se borra aquí y se repone abajo solo
+    # si embed_cover trae portada, así que una portada vieja tampoco queda.
+    _kept = {"TIT2", "TPE1", "TPE2", "TALB", "TYER", "TRCK", "TCON"}
+    if not clear_discnumber:
+        _kept.add("TPOS")
+    for key in list(tags.keys()):
+        if key.split(":", 1)[0].upper() not in _kept:
+            del tags[key]
+    # Limpiar las tramas que reescribimos para evitar duplicados o residuos
+    for frame_id in ("TIT2", "TPE1", "TPE2", "TALB", "TYER", "TRCK", "TCON"):
         tags.delall(frame_id)
-
-    if clear_discnumber:
-        tags.delall("TPOS")
-        for key in list(tags.keys()):
-            if key.upper().startswith("TXXX:") and key.split(":", 1)[1].lower() in (
-                "discnumber",
-                "totaldiscs",
-                "disc",
-            ):
-                del tags[key]
 
     enc = Encoding.UTF16
     if title:

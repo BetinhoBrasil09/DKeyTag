@@ -247,11 +247,34 @@ def format_album_name(raw_album: str) -> str:
     return dkeytag_title_case(step3)
 
 
-def format_artist_name(raw_artist: str) -> str:
-    """Normaliza espacios del nombre de banda preservando puntos y estilo exacto."""
+_FEAT_RE = re.compile(
+    r"\s*(?:\(|\[)?\s*(?:feat\.?|ft\.?|featuring)\b.*$",
+    re.IGNORECASE,
+)
+
+
+def strip_feat_from_artist(raw_artist: str) -> str:
+    """Deja solo el nombre de la banda: corta en feat./ft./featuring.
+
+    "Broken Veins feat. X" -> "Broken Veins"
+    "Broken Veins (feat. X)" -> "Broken Veins"
+    "Broken Veins [Feat. X]" -> "Broken Veins"
+    El [Feat. X] vive SOLO en el título de la canción, nunca aquí.
+    """
     if not raw_artist:
         return ""
-    return re.sub(r"\s{2,}", " ", unicodedata.normalize("NFC", raw_artist)).strip()
+    res = unicodedata.normalize("NFC", raw_artist).strip()
+    res = _FEAT_RE.sub("", res)
+    res = re.sub(r"[\s\(\[\-/,;]+$", "", res).strip()
+    return re.sub(r"\s{2,}", " ", res).strip()
+
+
+def format_artist_name(raw_artist: str) -> str:
+    """Normaliza el nombre de banda: solo la banda, sin feat., con espacios limpios."""
+    if not raw_artist:
+        return ""
+    cleaned = strip_feat_from_artist(raw_artist)
+    return re.sub(r"\s{2,}", " ", unicodedata.normalize("NFC", cleaned)).strip()
 
 
 def sanitize_windows_name(name: str, is_folder: bool = False) -> str:

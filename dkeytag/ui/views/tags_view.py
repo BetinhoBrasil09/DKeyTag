@@ -23,7 +23,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from dkeytag.core.formatting import build_track_filename, format_tag_title
+from dkeytag.core.formatting import (
+    build_track_filename,
+    format_artist_name,
+    format_tag_title,
+)
 from dkeytag.core.multidisc import recalculate_album_numbering
 from dkeytag.core.tagger_engine import convert_image_to_png_bytes
 from dkeytag.models import AlbumJob
@@ -404,7 +408,7 @@ class TagsView(QWidget):
     def _on_field_changed(self) -> None:
         if self._loading_ui or not self._current_album:
             return
-        self._current_album.artist = self.artist_edit.text().strip()
+        self._current_album.artist = format_artist_name(self.artist_edit.text())
         self._current_album.album_artist = self._current_album.artist
         self._current_album.album = self.album_edit.text().strip()
         self._current_album.year = str(self.year_spin.value())
