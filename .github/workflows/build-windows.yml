@@ -1,0 +1,58 @@
+name: Build DKeyTag Windows (portable + instalador)
+
+# Compila DKeyTag v1.1.1 en Windows: portable + instalador .exe (Inno Setup).
+# El instalador y el portable salen como artefactos de la compilación.
+# Este archivo NO lo puede crear el conector de GitHub (403): se sube por web.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Install FFmpeg
+        run: choco install ffmpeg -y
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Regenerate assets (best effort)
+        # Regenera los PNG desde los SVG. Si falla, la compilación sigue:
+        # los PNG ya están en el repo (assets/logo-dkeytag.png e isotipo).
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tools/generate_assets.py
+
+      - name: Run tests (sin ventana)
+        run: python -m pytest tests/test_dkeytag_suite.py -q -k "not test_ui_main_window"
+
+      - name: Build portable + installer
+        run: python tools/build_installer.py
+
+      - name: Upload portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKeyTag-Portable-1.1.1
+          path: dist/DKeyTag-Portable/
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: DKeyTag-Setup-1.1.1
+          path: dist/DKeyTag-Setup-1.1.1.exe
