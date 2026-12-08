@@ -1,6 +1,6 @@
 name: Build DKeyTag Windows (portable + instalador)
 
-# Compila DKeyTag v1.1.5 en Windows: portable + instalador .exe (Inno Setup).
+# Compila DKeyTag v1.1.6 en Windows: portable + instalador .exe (Inno Setup).
 # El instalador y el portable salen como artefactos de la compilación.
 # Este archivo NO lo puede crear el conector de GitHub (403): se sube por web.
 
@@ -48,11 +48,11 @@ jobs:
       - name: Upload portable
         uses: actions/upload-artifact@v4
         with:
-          name: DKeyTag-Portable-1.1.5
+          name: DKeyTag-Portable-1.1.6
           path: dist/DKeyTag-Portable/
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: DKeyTag-Setup-1.1.5
-          path: dist/DKeyTag-Setup-1.1.5.exe
+          name: DKeyTag-Setup-1.1.6
+          path: dist/DKeyTag-Setup-1.1.6.exe
