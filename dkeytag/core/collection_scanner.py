@@ -21,6 +21,9 @@ class CollectionAlbumEntry:
     cover_path: Path | None
     cover_bytes: bytes = b""
     track_titles: list[str] = field(default_factory=list)
+    # v1.1.5: rutas de las pistas, en el mismo orden que track_titles.
+    # Las usa el reproductor de Colección (solo archivos ya guardados).
+    track_files: list[Path] = field(default_factory=list)
 
 
 @dataclass
@@ -32,7 +35,11 @@ class CollectionStats:
 
 
 def scan_music_collection(destination_root: Path, root_genres: list[str]) -> CollectionStats:
-    """Escanea la carpeta de colección real y devuelve bandas, discos y pistas."""
+    """Escanea la carpeta de colección real y devuelve bandas, discos y pistas.
+
+    v1.1.5: cada entrada trae también track_files (rutas ordenadas) para el
+    reproductor de Colección.
+    """
     entries: list[CollectionAlbumEntry] = []
     bands_seen: set[tuple[str, str]] = set()
     total_tracks = 0
@@ -91,6 +98,7 @@ def scan_music_collection(destination_root: Path, root_genres: list[str]) -> Col
                         cover_path=cover_path,
                         cover_bytes=b"" if cover_path else first_meta["cover_bytes"],
                         track_titles=track_titles,
+                        track_files=list(audio_files),
                     )
                 )
 

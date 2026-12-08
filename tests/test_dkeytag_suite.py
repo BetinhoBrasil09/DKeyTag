@@ -548,11 +548,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_4() -> None:
-    """v1.1.4: la versión de la app sube a 1.1.4 (cierre al rebasar el lote)."""
+def test_app_version_is_1_1_5() -> None:
+    """v1.1.5: la versión de la app sube a 1.1.5 (folk/pagan a Metal, reproductor, limpiar lote)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.4"
+    assert APP_VERSION == "1.1.5"
 
 
 
@@ -759,3 +759,161 @@ def test_crash_logging_installs_error_log(tmp_path: Path, monkeypatch) -> None:
     assert log_path is not None
     assert log_path.name == "dkeytag-error.log"
     assert log_path.exists()
+
+
+
+def test_infer_root_genre_folk_pagan_to_metal() -> None:
+    """v1.1.5: Neofolk, Folk, Pagan y parientes van a la carpeta Metal directo."""
+    from dkeytag.core.formatting import infer_root_genre
+
+    cases = {
+        "Neofolk": "Metal",
+        "Neofolk/Dark Folk": "Metal",
+        "Pagan": "Metal",
+        "Folk": "Metal",
+        "Dark Folk": "Metal",
+        "Apocalyptic Folk": "Metal",
+        "Pagan Folk": "Metal",
+        "Folk Metal": "Metal",
+        "Pagan Metal": "Metal",
+        "Death Metal": "Metal",
+        "Black Metal": "Metal",
+        "EBM": "Dark Electro",
+        "Dark Electro": "Dark Electro",
+        "Darkwave": "Dark Electro",
+        "": None,
+    }
+    for genre, expected in cases.items():
+        assert infer_root_genre(genre) == expected, genre
+    # "Folktronica" NO es folk: la coincidencia es por palabra completa.
+    assert infer_root_genre("Folktronica") is None
+    assert infer_root_genre("Neofolk/Folktronica") == "Metal"
+
+
+def test_scanner_returns_track_files(tmp_path: Path) -> None:
+    """v1.1.5: el escáner de Colección devuelve las rutas de las pistas, ordenadas."""
+    from dkeytag.core.collection_scanner import scan_music_collection
+
+    album_dir = tmp_path / "Música" / "Metal" / "Ataraxia" / "Centaurea"
+    p1 = album_dir / "01 The Source.mp3"
+    p2 = album_dir / "02 Aetas Aurea.mp3"
+    _make_dummy_mp3(p1)
+    _make_dummy_mp3(p2)
+    stats = scan_music_collection(tmp_path / "Música", ["Metal", "Dark Electro"])
+    assert stats.total_albums == 1
+    assert stats.total_tracks == 2
+    entry = stats.entries[0]
+    assert entry.track_files == [p1, p2]
+    assert entry.track_count == 2
+
+
+def test_clear_batch_asks_and_resets(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.5: 'Limpiar / Nuevo lote' pregunta, descarta el lote y deja sesión nueva sin tocar originales."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    src = tmp_path / "origen" / "Álbum 01" / "01 Pista.mp3"
+    _make_dummy_mp3(src)
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    win.settings.auto_cover_search = False
+    win.ingest_paths([tmp_path / "origen"])
+    assert len(win.albums) == 1
+    old_session = win.workspace.session_dir
+    assert old_session.exists()
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes),
+    )
+    win._clear_batch()
+    assert win.albums == []
+    assert win.active_album is None
+    assert win.status_pill.text() == "Listo (lote limpio)"
+    assert win.save_batch_btn.text() == "Guardar lote completo (0 discos)"
+    assert not win.save_batch_btn.isEnabled()
+    # La sesión vieja se borró y hay una nueva; FilesView/ToolsView apuntan a ella.
+    assert not old_session.exists()
+    assert win.workspace.session_dir != old_session
+    assert win.files_view.workspace is win.workspace
+    assert win.tools_view.workspace is win.workspace
+    # El original sigue intacto y en Música no se creó nada.
+    assert src.exists()
+    assert not (tmp_path / "Música").exists()
+    win.close()
+
+
+def test_clear_batch_cancel_keeps_batch(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.5: si se dice que no en 'Limpiar lote', el lote cargado se queda."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    _make_dummy_mp3(tmp_path / "origen" / "Álbum 01" / "01 Pista.mp3")
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    win.settings.auto_cover_search = False
+    win.ingest_paths([tmp_path / "origen"])
+    assert len(win.albums) == 1
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No),
+    )
+    win._clear_batch()
+    assert len(win.albums) == 1
+    assert win.active_album is not None
+    win.close()
+
+
+def test_clear_batch_empty_only_resets_views(tmp_path: Path) -> None:
+    """v1.1.5: con el lote vacío, 'Limpiar' solo resetea vistas (ni sesión nueva ni tocar el reproductor)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.ui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication([])
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    assert win.albums == []
+    old_session = win.workspace.session_dir
+    win._clear_batch()
+    assert win.albums == []
+    assert win.active_album is None
+    assert win.status_pill.text() == "Listo (lote limpio)"
+    assert win.workspace.session_dir == old_session
+    assert old_session.exists()
+    win.close()
+
+
+def test_collection_player_loads_queue_and_stops(tmp_path: Path) -> None:
+    """v1.1.5: la cola del reproductor se carga desde un disco y stop no rompe nada."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.core.collection_scanner import CollectionAlbumEntry
+    from dkeytag.ui.views.collection_view import CollectionView
+
+    app = QApplication.instance() or QApplication([])
+    p1 = tmp_path / "01 The Source.mp3"
+    p2 = tmp_path / "02 Aetas Aurea.mp3"
+    _make_dummy_mp3(p1)
+    _make_dummy_mp3(p2)
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    view = CollectionView(settings)
+    entry = CollectionAlbumEntry(
+        root_genre="Metal", artist="Ataraxia", album="Centaurea", year="2024",
+        genre="Neofolk", track_count=2, album_dir=tmp_path,
+        cover_path=None, track_titles=["The Source", "Aetas Aurea"],
+        track_files=[p1, p2],
+    )
+    view._load_queue(entry)
+    assert view._queue == [p1, p2]
+    assert view.track_list.count() == 2
+    assert "Centaurea" in view.now_playing_lbl.text()
+    if view._player is not None:
+        from PyQt6.QtMultimedia import QMediaPlayer
+        assert view._player.playbackState() != QMediaPlayer.PlaybackState.PlayingState
+    view.stop_player()  # no debe fallar con o sin QtMultimedia
+    view._load_queue(entry, autoplay=False)
+    assert view._queue == [p1, p2]

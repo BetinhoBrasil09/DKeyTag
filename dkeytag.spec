@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Especificación PyInstaller limpia para DKeyTag.exe v1.1.1."""
+"""Especificación PyInstaller limpia para DKeyTag.exe v1.1.5."""
 
 from pathlib import Path
 
@@ -19,6 +19,10 @@ a = Analysis(
     ],
     hiddenimports=[
         "PyQt6.QtSvg",
+        # v1.1.5: QtMultimedia para el reproductor de Colección. En Windows
+        # hay que verificar que las DLLs Qt6Multimedia viajen en el build;
+        # si faltan, el reproductor se deshabilita con aviso y la app sigue.
+        "PyQt6.QtMultimedia",
         "mutagen.id3",
         "mutagen.mp3",
         "mutagen.flac",

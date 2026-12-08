@@ -194,6 +194,13 @@ class MainWindow(QMainWindow):
         self.review_save_btn.setIcon(svg_icon("check"))
         self.review_save_btn.clicked.connect(self._open_confirm_save)
 
+        self.clear_batch_btn = QPushButton("Limpiar / Nuevo lote")
+        self.clear_batch_btn.setToolTip(
+            "Descarta el lote cargado y empieza de nuevo sin cerrar la app. "
+            "Los originales y lo ya guardado en Música no se tocan."
+        )
+        self.clear_batch_btn.clicked.connect(self._clear_batch)
+
         self.save_batch_btn = QPushButton("Guardar lote completo")
         self.save_batch_btn.setObjectName("PrimaryButton")
         self.save_batch_btn.setIcon(svg_icon("check"))
@@ -207,6 +214,7 @@ class MainWindow(QMainWindow):
         bb_lay.addStretch()
         bb_lay.addWidget(self.preview_btn)
         bb_lay.addWidget(self.review_save_btn)
+        bb_lay.addWidget(self.clear_batch_btn)
         bb_lay.addWidget(self.save_batch_btn)
         root_lay.addWidget(bottom_bar)
 
@@ -218,13 +226,88 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         apply_dark_titlebar(self)
 
+    def _stop_cover_workers(self) -> None:
+        """Detiene los hilos de búsqueda de portada de forma segura (v1.1.4).
+
+        Mismo patrón que closeEvent: quit() + wait(), y el hilo se borra
+        con deleteLater() en vez de destruirlo al instante. Pero run()
+        hace red bloqueante sin bucle de eventos, así que quit() no puede
+        interrumpir una búsqueda a mitad de camino: un hilo que siga
+        corriendo NO se destruye a la fuerza, se queda en el diccionario
+        hasta que termina solo; cuando termina, _on_auto_cover_finished
+        lo borra, y su resultado ya no aplica porque el lote está vacío
+        (_on_auto_cover_found recorre self.albums). Lo usan tanto el
+        cierre de la app como 'Limpiar / Nuevo lote' (v1.1.5).
+        """
+        still_running: dict[str, CoverAutoSearchWorker] = {}
+        for album_id, worker in list(self._cover_workers.items()):
+            try:
+                worker.quit()
+                worker.wait(1500)
+            except Exception:
+                pass
+            if worker.isFinished():
+                try:
+                    worker.deleteLater()
+                except Exception:
+                    pass
+            else:
+                still_running[album_id] = worker
+        self._cover_workers = still_running
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        for worker in list(self._cover_workers.values()):
-            worker.quit()
-            worker.wait(1500)
+        self._stop_cover_workers()
         if self.settings.clean_temp_on_exit:
             self.workspace.cleanup_session()
         super().closeEvent(event)
+
+    def _clear_batch(self) -> None:
+        """v1.1.5: limpia el lote cargado y deja la app lista para otro.
+
+        Pregunta antes si hay discos cargados. Nunca borra los archivos
+        originales ni nada de lo ya guardado en Música: solo descarta las
+        copias de trabajo de la sesión temporal y crea una sesión nueva.
+        """
+        if self.albums:
+            answer = QMessageBox.question(
+                self,
+                "Limpiar lote",
+                f"¿Limpiar lote? Se descartan {len(self.albums)} disco(s) cargados.\n"
+                "Los originales y lo ya guardado en Música no se tocan.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        if not self.albums:
+            # Sin discos cargados: solo se resetean las vistas, sin tocar
+            # la sesión temporal ni el reproductor de Colección.
+            self._sync_views()
+            self.switch_tab(0)
+            self.status_pill.setText("Listo (lote limpio)")
+            return
+        # Parar primero lo que sigue corriendo: portadas y reproductor.
+        self._stop_cover_workers()
+        try:
+            self.collection_view.stop_player()
+        except Exception:
+            pass
+        self.albums = []
+        self.active_album = None
+        # Sesión temporal nueva: se borra la vieja y se crea otra vacía.
+        # FilesView y ToolsView guardan su propia referencia al workspace:
+        # hay que actualizarlas, si no seguirían apuntando a la sesión vieja.
+        try:
+            self.workspace.cleanup_session()
+        except Exception:
+            pass
+        self.workspace = WorkspaceManager()
+        self.files_view.workspace = self.workspace
+        self.tools_view.workspace = self.workspace
+        self.copy_btn.setToolTip(f"Carpeta temporal de trabajo: {self.workspace.session_dir}")
+        self._sync_views()
+        self.switch_tab(0)
+        self.status_pill.setText("Listo (lote limpio)")
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():

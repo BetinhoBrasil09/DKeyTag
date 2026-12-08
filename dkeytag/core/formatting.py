@@ -92,6 +92,40 @@ DARK_ELECTRO_KEYWORDS = (
     "witch house",
 )
 
+# v1.1.5: géneros folk/pagan van a la carpeta Metal por decisión de Betinho
+# (2026-12-08). Antes "Neofolk/Dark Folk" quedaba "Sin confirmar" por diseño
+# (caso Xasthur); ahora la raíz se infiere como Metal. El TAG no se toca:
+# solo cambia la carpeta raíz inferida. "Folktronica" NO entra: la
+# coincidencia es por palabra completa dentro de cada parte separada por "/".
+FOLK_PAGAN_TO_METAL_KEYWORDS = (
+    "neofolk",
+    "dark folk",
+    "apocalyptic folk",
+    "folk",
+    "pagan",
+    "pagan folk",
+    "heathen folk",
+    "medieval folk",
+)
+
+
+def _matches_folk_pagan(genre_text: str) -> bool:
+    """True si alguna parte del género (separadas por '/') es folk/pagan.
+
+    Coincidencia por palabra completa con límites de palabra: "Folk" y
+    "Folk Rock" sí; "Folktronica" no (ahí "folk" es solo el prefijo de
+    otra palabra).
+    """
+    low = genre_text.lower()
+    for part in low.split("/"):
+        part = part.strip()
+        if not part:
+            continue
+        for kw in FOLK_PAGAN_TO_METAL_KEYWORDS:
+            if re.search(r"\b" + re.escape(kw) + r"\b", part):
+                return True
+    return False
+
 _LEADING_TRACK_RE = re.compile(
     r"^\s*(?:(?:CD|Disc)\s*\d+\s*[-_.]?\s*)?(\d{1,3})\s*(?:[-._]+\s*|\s+)(.+?)\s*$",
     re.IGNORECASE,
@@ -340,9 +374,16 @@ def build_cover_filename(album_name: str) -> str:
 
 
 def infer_root_genre(genre_text: str) -> str | None:
-    """Infiere 'Metal' o 'Dark Electro' a partir del género del disco, o None si es ambiguo."""
+    """Infiere 'Metal' o 'Dark Electro' a partir del género del disco, o None si es ambiguo.
+
+    v1.1.5: Neofolk, Folk, Pagan y parientes van a Metal directo (decisión
+    2026-12-08); antes quedaban "Sin confirmar" por diseño.
+    """
     if not genre_text:
         return None
+    # v1.1.5: folk/pagan -> Metal antes que cualquier otra regla.
+    if _matches_folk_pagan(genre_text):
+        return "Metal"
     low = genre_text.lower()
     is_metal = any(kw in low for kw in METAL_KEYWORDS)
     is_dark = any(kw in low for kw in DARK_ELECTRO_KEYWORDS)
