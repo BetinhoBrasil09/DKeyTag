@@ -57,6 +57,25 @@ from dkeytag.ui.views.tags_view import TagsView
 from dkeytag.ui.views.tools_view import ToolsView
 
 
+def _ask_yes_no(parent, title: str, text: str) -> bool:
+    """v1.1.6: pregunta Sí/No con los botones en español.
+
+    QMessageBox.question con botones estándar muestra "Yes/No" en inglés
+    porque no hay traducción qtbase_es cargada. Con botones de texto
+    explícito el diálogo siempre dice "Sí" y "No". "No" es el botón
+    por defecto, como antes.
+    """
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setIcon(QMessageBox.Icon.Question)
+    yes_btn = box.addButton("Sí", QMessageBox.ButtonRole.YesRole)
+    no_btn = box.addButton("No", QMessageBox.ButtonRole.NoRole)
+    box.setDefaultButton(no_btn)
+    box.exec()
+    return box.clickedButton() is yes_btn
+
+
 class MainWindow(QMainWindow):
     """Ventana principal de DKeyTag: Header + 5 Pestañas exactas + Barra inferior segura."""
 
@@ -269,15 +288,12 @@ class MainWindow(QMainWindow):
         copias de trabajo de la sesión temporal y crea una sesión nueva.
         """
         if self.albums:
-            answer = QMessageBox.question(
+            if not _ask_yes_no(
                 self,
                 "Limpiar lote",
                 f"¿Limpiar lote? Se descartan {len(self.albums)} disco(s) cargados.\n"
                 "Los originales y lo ya guardado en Música no se tocan.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
+            ):
                 return
         if not self.albums:
             # Sin discos cargados: solo se resetean las vistas, sin tocar
@@ -711,14 +727,7 @@ class MainWindow(QMainWindow):
             "portada <Álbum>.png). Si un disco falla, los demás se guardan igual "
             "y verás el reporte al final."
         )
-        answer = QMessageBox.question(
-            self,
-            "Guardar lote completo",
-            "\n".join(lines),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        if not _ask_yes_no(self, "Guardar lote completo", "\n".join(lines)):
             return
         saved: list[tuple[AlbumJob, dict]] = []
         failed: list[tuple[AlbumJob, str]] = []

@@ -1,4 +1,4 @@
-"""Compilador del instalador DKeyTag-Setup-v1.1.5.exe para Windows x64.
+"""Compilador del instalador DKeyTag-Setup-v1.1.6.exe para Windows x64.
 
 Pasos: 1) compila el portable con tools/build_exe.py.
        2) compila installer/dkeytag.iss con Inno Setup 6 (ISCC.exe).
@@ -18,7 +18,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DIST_DIR = ROOT_DIR / "dist"
 PORTABLE_DIR = DIST_DIR / "DKeyTag-Portable"
 ISS_FILE = ROOT_DIR / "installer" / "dkeytag.iss"
-SETUP_EXE = DIST_DIR / "DKeyTag-Setup-1.1.5.exe"
+SETUP_EXE = DIST_DIR / "DKeyTag-Setup-1.1.6.exe"
 
 
 def find_iscc() -> Path | None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QUrl, pyqtSignal
@@ -323,18 +324,22 @@ class CollectionView(QWidget):
             meta_lbl = QLabel(f"{entry.year or '—'} · {entry.track_count} pistas · {entry.root_genre}")
             meta_lbl.setObjectName("MutedLabel")
 
-            btn_row = QHBoxLayout()
+            # v1.1.6: botones apilados en vertical a ancho completo. En
+            # horizontal cada botón quedaba con ~99 px y "▶ Reproducir"
+            # se recortaba como "Reproduci" en Windows.
+            btn_col = QVBoxLayout()
+            btn_col.setSpacing(6)
             play_btn = QPushButton("▶ Reproducir")
             play_btn.clicked.connect(lambda _=False, e=entry: self._load_queue(e, autoplay=True))
             open_btn = QPushButton("Editar copia")
             open_btn.clicked.connect(lambda _=False, p=entry.album_dir: self.load_album_into_workspace.emit(p))
-            btn_row.addWidget(play_btn)
-            btn_row.addWidget(open_btn)
+            btn_col.addWidget(play_btn)
+            btn_col.addWidget(open_btn)
 
             c_lay.addWidget(band_lbl)
             c_lay.addWidget(alb_lbl)
             c_lay.addWidget(meta_lbl)
-            c_lay.addLayout(btn_row)
+            c_lay.addLayout(btn_col)
             # v1.1.5: clic en la tarjeta (fuera de los botones) carga el
             # disco como cola del reproductor; "Editar copia" sigue intacto.
             card.mousePressEvent = lambda ev, e=entry: self._load_queue(e)
@@ -378,6 +383,20 @@ class CollectionView(QWidget):
         if self._queue:
             self.now_playing_lbl.setText(f"En pausa: {self._queue_label} — pulsa ▶ para seguir")
 
+    @staticmethod
+    def _clean_display_title(title: str) -> str:
+        """v1.1.6 (Luna): quita el número de pista que ya trae el título en pantalla.
+
+        El escáner solo toma el título limpio del ID3 en la primera pista;
+        las demás llegan como el stem del archivo ("02 I Am Ice.mp3"), y
+        _load_queue volvía a poner el número delante ("02 02 I Am Ice").
+        Es solo visual: el etiquetado no se toca. Caso borde aceptado: un
+        título real que empiece por número ("99 Luftballons") también se
+        limpia en la lista del reproductor.
+        """
+        limpio = re.sub(r"^\d{1,2}\s*[-–—.]\s*", "", title.strip())
+        return re.sub(r"^\d{1,2}\s+", "", limpio)
+
     def _load_queue(self, entry: CollectionAlbumEntry, autoplay: bool = False) -> None:
         """Carga un disco de la colección como cola del reproductor.
 
@@ -399,7 +418,7 @@ class CollectionView(QWidget):
         self.time_lbl.setText("0:00 / 0:00")
         self.track_list.clear()
         for idx, title in enumerate(self._queue_titles):
-            self.track_list.addItem(f"{idx + 1:02d} {title}")
+            self.track_list.addItem(f"{idx + 1:02d} {self._clean_display_title(title)}")
         if self.track_list.count():
             self.track_list.setCurrentRow(0)
         if self._player is None:
@@ -422,7 +441,9 @@ class CollectionView(QWidget):
         self.track_list.setCurrentRow(idx)
         self._player.setSource(QUrl.fromLocalFile(str(self._queue[idx])))
         self._player.play()
-        title = self._queue_titles[idx] if idx < len(self._queue_titles) else self._queue[idx].stem
+        title = self._clean_display_title(
+            self._queue_titles[idx] if idx < len(self._queue_titles) else self._queue[idx].stem
+        )
         self.now_playing_lbl.setText(f"Sonando: {self._queue_label} — {title}")
 
     def _toggle_play(self) -> None:

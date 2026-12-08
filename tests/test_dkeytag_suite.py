@@ -548,11 +548,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_5() -> None:
-    """v1.1.5: la versión de la app sube a 1.1.5 (folk/pagan a Metal, reproductor, limpiar lote)."""
+def test_app_version_is_1_1_6() -> None:
+    """v1.1.6: la versión de la app sube a 1.1.6 (botón Reproducir completo, Sí/No en español)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.5"
+    assert APP_VERSION == "1.1.6"
 
 
 
@@ -824,8 +824,7 @@ def test_clear_batch_asks_and_resets(tmp_path: Path, monkeypatch) -> None:
     old_session = win.workspace.session_dir
     assert old_session.exists()
     monkeypatch.setattr(
-        QMessageBox, "question",
-        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes),
+        "dkeytag.ui.main_window._ask_yes_no", lambda *a, **k: True
     )
     win._clear_batch()
     assert win.albums == []
@@ -858,8 +857,7 @@ def test_clear_batch_cancel_keeps_batch(tmp_path: Path, monkeypatch) -> None:
     win.ingest_paths([tmp_path / "origen"])
     assert len(win.albums) == 1
     monkeypatch.setattr(
-        QMessageBox, "question",
-        staticmethod(lambda *a, **k: QMessageBox.StandardButton.No),
+        "dkeytag.ui.main_window._ask_yes_no", lambda *a, **k: False
     )
     win._clear_batch()
     assert len(win.albums) == 1
@@ -904,12 +902,18 @@ def test_collection_player_loads_queue_and_stops(tmp_path: Path) -> None:
     entry = CollectionAlbumEntry(
         root_genre="Metal", artist="Ataraxia", album="Centaurea", year="2024",
         genre="Neofolk", track_count=2, album_dir=tmp_path,
-        cover_path=None, track_titles=["The Source", "Aetas Aurea"],
+        cover_path=None, track_titles=["01 The Source", "02 Aetas Aurea"],
         track_files=[p1, p2],
     )
     view._load_queue(entry)
     assert view._queue == [p1, p2]
     assert view.track_list.count() == 2
+    # v1.1.6 (Luna): los títulos llegan YA numerados, como del escáner;
+    # sin el arreglo, la pista 2 se vería "02 02 Aetas Aurea".
+    assert view.track_list.item(0).text() == "01 The Source"
+    assert view.track_list.item(1).text() == "02 Aetas Aurea"
+    assert CollectionView._clean_display_title("02 Aetas Aurea") == "Aetas Aurea"
+    assert CollectionView._clean_display_title("The Source") == "The Source"
     assert "Centaurea" in view.now_playing_lbl.text()
     if view._player is not None:
         from PyQt6.QtMultimedia import QMediaPlayer
@@ -917,3 +921,92 @@ def test_collection_player_loads_queue_and_stops(tmp_path: Path) -> None:
     view.stop_player()  # no debe fallar con o sin QtMultimedia
     view._load_queue(entry, autoplay=False)
     assert view._queue == [p1, p2]
+
+
+
+def test_ask_yes_no_buttons_spanish(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.6: el diálogo Sí/No tiene botones en español y respeta la elección."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
+    from dkeytag.ui.main_window import _ask_yes_no
+
+    app = QApplication.instance() or QApplication([])
+    parent = QWidget()
+    captured: dict = {}
+
+    def _fake_exec_yes(self) -> int:
+        captured["box"] = self
+        for btn in self.buttons():
+            if btn.text() == "Sí":
+                btn.click()
+        return 1
+
+    monkeypatch.setattr(QMessageBox, "exec", _fake_exec_yes)
+    assert _ask_yes_no(parent, "Limpiar lote", "¿Limpiar lote?") is True
+    box = captured["box"]
+    assert [b.text() for b in box.buttons()] == ["Sí", "No"]
+    assert box.defaultButton() is not None
+    assert box.defaultButton().text() == "No"
+
+    def _fake_exec_no(self) -> int:
+        for btn in self.buttons():
+            if btn.text() == "No":
+                btn.click()
+        return 1
+
+    monkeypatch.setattr(QMessageBox, "exec", _fake_exec_no)
+    assert _ask_yes_no(parent, "Limpiar lote", "¿Limpiar lote?") is False
+    parent.close()
+
+
+def test_card_buttons_stacked_vertically(tmp_path: Path) -> None:
+    """v1.1.6: en las tarjetas, «▶ Reproducir» y «Editar copia» van apilados en vertical."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication, QVBoxLayout
+    from dkeytag.config import AppSettings
+    from dkeytag.core.collection_scanner import CollectionAlbumEntry
+    from dkeytag.ui.views.collection_view import CollectionView
+
+    app = QApplication.instance() or QApplication([])
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    view = CollectionView(settings)
+    entry = CollectionAlbumEntry(
+        root_genre="Metal", artist="Ataraxia", album="Centaurea", year="2024",
+        genre="Neofolk", track_count=2, album_dir=tmp_path,
+        cover_path=None, track_titles=["The Source", "Aetas Aurea"],
+        track_files=[],
+    )
+    view._entries = [entry]
+    view._filtered = [entry]
+    view._render_cards()
+    card = view.cards_grid.itemAt(0).widget()
+    assert card is not None
+    found: list[list[str]] = []
+    for i in range(card.layout().count()):
+        lay = card.layout().itemAt(i).layout()
+        if isinstance(lay, QVBoxLayout):
+            texts = [
+                lay.itemAt(j).widget().text()
+                for j in range(lay.count())
+                if lay.itemAt(j).widget() is not None
+            ]
+            if "▶ Reproducir" in texts:
+                found.append(texts)
+    assert found == [["▶ Reproducir", "Editar copia"]]
+
+
+def test_yes_no_dialogs_use_spanish_buttons() -> None:
+    """v1.1.6: ningún diálogo Sí/No de la ventana principal usa botones estándar en inglés."""
+    import inspect
+    from pathlib import Path as _Path
+
+    import dkeytag.ui.main_window as mw
+
+    src = _Path(mw.__file__).read_text(encoding="utf-8")
+    assert "QMessageBox.question(" not in src  # el docstring lo nombra, la llamada no existe
+    assert "StandardButton.Yes" not in src
+    assert "StandardButton.No" not in src
+    assert 'addButton("Sí"' in src
+    assert 'addButton("No"' in src
+    assert "_ask_yes_no" in inspect.getsource(mw.MainWindow._clear_batch)
+    assert "_ask_yes_no" in inspect.getsource(mw.MainWindow._open_confirm_save_batch)

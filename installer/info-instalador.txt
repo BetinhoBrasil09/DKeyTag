@@ -1,4 +1,4 @@
-DKeyTag v1.1.5 — Instalador para Windows x64
+DKeyTag v1.1.6 — Instalador para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -12,7 +12,7 @@ ESTE INSTALADOR
 ESTO NO ES EL PORTABLE
    La versión instalada NO es la portable: queda registrada en tu PC con su
    desinstalador. La versión portable es otra descarga aparte
-   (DKeyTag-Portable-1.1.5): una carpeta que se mueve completa a donde quieras,
+   (DKeyTag-Portable-1.1.6): una carpeta que se mueve completa a donde quieras,
    sin instalar nada. Ambas usan los mismos ajustes y las mismas reglas;
    elige la que prefieras, no necesitas las dos.
 
