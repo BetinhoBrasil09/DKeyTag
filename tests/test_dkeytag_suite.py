@@ -414,7 +414,8 @@ def test_7z_dispatch_uses_7z_command(tmp_path: Path, monkeypatch) -> None:
     audio, imgs = ae.extract_archive(archive, out_dir)
     assert len(audio) == 1
     assert len(imgs) == 1
-    assert seen_cmds and seen_cmds[0][0] == "/usr/bin/7z"
+    assert seen_cmds and seen_cmds[0][0] == str(Path("/usr/bin/7z"))  # v1.1.8-fix: en Windows str(Path) usa "\"; comparar contra el mismo str() es independiente de la plataforma
+    assert Path(seen_cmds[0][0]).name == "7z"
     assert "x" in seen_cmds[0]
     assert str(archive) in seen_cmds[0]
 
