@@ -2,7 +2,7 @@
 ; Se compila DESPUÉS de tools/build_exe.py, que deja el portable en
 ; dist\DKeyTag-Portable\. No sustituye al portable: es ADEMÁS.
 ; Compilar con: python tools/build_installer.py
-#define AppVersion "1.1.9"
+#define AppVersion "1.1.10"
 #define AppName "DKeyTag"
 
 [Setup]
@@ -38,6 +38,7 @@ Source: "..\dist\DKeyTag-Portable\DKeyTag.exe"; DestDir: "{app}"; Flags: ignorev
 Source: "..\dist\DKeyTag-Portable\bin\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "..\dist\DKeyTag-Portable\bin\7z.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\DKeyTag-Portable\bin\7zr.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\DKeyTag-Portable\bin\7z.dll"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\DKeyTag-Portable\LEEME-PORTABLE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

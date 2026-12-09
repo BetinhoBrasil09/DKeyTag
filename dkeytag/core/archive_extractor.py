@@ -7,6 +7,8 @@ Reglas:
 - Ignora .nfo, .cue, .txt, .sfv, .log, .m3u, .url, etc.
 - Protección estricta contra Zip Slip (path traversal).
 - Soporte de contraseña cuando un archivo la requiere.
+- Fallback v1.1.10: si un extractor falla, se prueba con el siguiente
+  disponible (7z/7zr → WinRAR/UnRAR → bsdtar) antes de rendirse.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ EXTRACTOR_FORMATS = {
     "7z": ".zip, .rar, .7z, .tar…",
     "7zr": ".zip, .rar, .7z, .tar…",
     "unrar": ".zip, .rar",
-    "winrar": ".zip, .rar",
+    "winrar": ".zip, .rar, .7z",
     "bsdtar": ".zip, .rar, .7z, .tar…",
 }
 
@@ -115,8 +117,8 @@ def _is_safe_member_path(dest_root: Path, member_name: str) -> Path | None:
     return target
 
 
-def find_archive_extractor() -> tuple[str, Path] | None:
-    """Localiza un descompresor externo: 7-Zip/7zr, WinRAR/UnRAR o bsdtar.
+def _collect_extractor_candidates() -> list[tuple[str, Path]]:
+    """Candidatos a descompresor externo en orden de prioridad (sin filtrar).
 
     Orden: primero el bundle portable (bin/ junto al .exe, para que un
     7z.exe o 7zr.exe metido ahí funcione sin instalar nada en Windows),
@@ -154,10 +156,36 @@ def find_archive_extractor() -> tuple[str, Path] | None:
     if bsdtar.exists():
         candidates.append(("bsdtar", bsdtar))
 
-    for kind, path in candidates:
-        if path.exists():
-            return kind, path
-    return None
+    return candidates
+
+
+def find_all_archive_extractors() -> list[tuple[str, Path]]:
+    """Devuelve TODOS los descompresores externos disponibles, en orden.
+
+    Mismo orden de siempre: bin/ junto al exe, luego Program Files, luego
+    PATH, y por último tar.exe (bsdtar). Sin duplicados: la misma ruta
+    encontrada por dos vías cuenta una sola vez.
+    """
+    found: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    for kind, path in _collect_extractor_candidates():
+        if not path.exists():
+            continue
+        key = os.path.normcase(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append((kind, path))
+    return found
+
+
+def find_archive_extractor() -> tuple[str, Path] | None:
+    """Localiza un descompresor externo: 7-Zip/7zr, WinRAR/UnRAR o bsdtar.
+
+    Es el primero de find_all_archive_extractors (mismo orden de siempre).
+    """
+    extractors = find_all_archive_extractors()
+    return extractors[0] if extractors else None
 
 
 def find_rar_extractor() -> tuple[str, Path] | None:
@@ -330,20 +358,83 @@ def _run_external_extractor(
     return _filter_extracted_files(dest_dir)
 
 
+# Prioridad de intento por extractor: 7z/7zr primero, luego WinRAR/UnRAR,
+# y bsdtar al final. Estable dentro de cada grupo (manda el orden de
+# find_all_archive_extractors: bin/ primero, luego Program Files, luego PATH).
+_EXTRACTOR_PRIORITY = {"7z": 0, "7zr": 0, "unrar": 1, "winrar": 1, "bsdtar": 2}
+
+
+def _clear_dest_dir(dest_dir: Path) -> None:
+    """Borra el contenido parcial de dest_dir entre intentos (la carpeta queda)."""
+    if not dest_dir.exists():
+        return
+    for item in list(dest_dir.iterdir()):
+        try:
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+        except OSError:
+            pass
+
+
+def _candidate_extractors(allowed_kinds: set[str]) -> list[tuple[str, Path]]:
+    """Extractores disponibles que abren un formato, en orden de intento."""
+    candidates = [
+        (kind, path)
+        for kind, path in find_all_archive_extractors()
+        if kind in allowed_kinds
+    ]
+    candidates.sort(key=lambda item: _EXTRACTOR_PRIORITY.get(item[0], 99))
+    return candidates
+
+
+def _extract_with_fallback(
+    archive_path: Path,
+    dest_dir: Path,
+    extractors: list[tuple[str, Path]],
+    password: str | None,
+) -> tuple[list[Path], list[Path]]:
+    """Prueba cada extractor en orden hasta que uno extraiga bien.
+
+    Entre intentos limpia dest_dir (puede haber parciales). Si el error es de
+    contraseña, no hay fallback: ArchivePasswordRequiredError se propaga
+    directo. Si todos fallan, error claro con los extractores intentados
+    y el último error.
+    """
+    tried: list[str] = []
+    last_error: ArchiveExtractionError | None = None
+    for kind, exe_path in extractors:
+        tried.append(exe_path.name)
+        try:
+            return _run_external_extractor(kind, exe_path, archive_path, dest_dir, password)
+        except ArchivePasswordRequiredError:
+            raise
+        except ArchiveExtractionError as exc:
+            last_error = exc
+            _clear_dest_dir(dest_dir)
+    raise ArchiveExtractionError(
+        f"No se pudo extraer {archive_path.name}: se intentaron "
+        f"{', '.join(tried)} y todos fallaron. Último error: {last_error}"
+    )
+
+
 def extract_rar_archive(
     archive_path: Path,
     dest_dir: Path,
     password: str | None = None,
 ) -> tuple[list[Path], list[Path]]:
-    """Extrae solo audio y portadas desde un .rar usando 7-Zip / UnRAR / bsdtar."""
-    extractor = find_archive_extractor()
-    if extractor is None:
+    """Extrae solo audio y portadas desde un .rar usando 7-Zip / UnRAR / bsdtar.
+
+    Fallback v1.1.10: si el primer extractor falla, se prueba con el siguiente
+    disponible (7z/7zr → UnRAR/WinRAR → bsdtar) antes de rendirse.
+    """
+    extractors = _candidate_extractors({"7z", "7zr", "unrar", "winrar", "bsdtar"})
+    if not extractors:
         raise ArchiveExtractionError(
             "No se encontró 7-Zip ni WinRAR/UnRAR instalados en Windows para abrir archivos .rar."
         )
-
-    kind, exe_path = extractor
-    return _run_external_extractor(kind, exe_path, archive_path, dest_dir, password)
+    return _extract_with_fallback(archive_path, dest_dir, extractors, password)
 
 
 def extract_7z_archive(
@@ -351,22 +442,24 @@ def extract_7z_archive(
     dest_dir: Path,
     password: str | None = None,
 ) -> tuple[list[Path], list[Path]]:
-    """Extrae solo audio y portadas desde un .7z usando 7-Zip/7zr o bsdtar.
+    """Extrae solo audio y portadas desde un .7z usando 7-Zip/7zr, WinRAR o bsdtar.
 
-    UnRAR/WinRAR no abren .7z: si solo hay UnRAR, el error lo dice claro
-    (meter 7z.exe o 7zr.exe en bin/ junto al portable, o instalar 7-Zip).
+    Fallback v1.1.10: si el primer extractor falla (p. ej. 7z.exe sin su
+    7z.dll: "Codec Load Error"), se prueba con el siguiente disponible
+    (7z/7zr → WinRAR → bsdtar) antes de rendirse. UnRAR NUNCA se intenta:
+    no abre .7z; si solo hay UnRAR, el error lo dice claro (meter
+    7z.exe/7zr.exe en bin/ junto al portable, o instalar 7-Zip).
     """
-    extractor = find_archive_extractor()
-    if extractor is None:
+    extractors = _candidate_extractors({"7z", "7zr", "winrar", "bsdtar"})
+    if not extractors:
+        if find_all_archive_extractors():
+            raise ArchiveExtractionError(
+                "UnRAR no abre archivos .7z. Instala 7-Zip o mete 7z.exe/7zr.exe en bin/ junto a DKeyTag.exe."
+            )
         raise ArchiveExtractionError(
             "No se encontró 7-Zip ni tar.exe en Windows para abrir archivos .7z."
         )
-    kind, exe_path = extractor
-    if kind in ("unrar", "winrar"):
-        raise ArchiveExtractionError(
-            "UnRAR no abre archivos .7z. Instala 7-Zip o mete 7z.exe/7zr.exe en bin/ junto a DKeyTag.exe."
-        )
-    return _run_external_extractor(kind, exe_path, archive_path, dest_dir, password)
+    return _extract_with_fallback(archive_path, dest_dir, extractors, password)
 
 
 def extract_archive(

@@ -18,12 +18,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'Betinho Brasil'),
             StringStruct('FileDescription', 'DKeyTag — Cada detalle en su lugar.'),
-            StringStruct('FileVersion', '1.1.9.0'),
+            StringStruct('FileVersion', '1.1.10.0'),
             StringStruct('InternalName', 'DKeyTag'),
             StringStruct('LegalCopyright', '© 2026 Betinho Brasil — DKeyTag'),
             StringStruct('OriginalFilename', 'DKeyTag.exe'),
             StringStruct('ProductName', 'DKeyTag'),
-            StringStruct('ProductVersion', '1.1.9')
+            StringStruct('ProductVersion', '1.1.10')
           ]
         )
       ]

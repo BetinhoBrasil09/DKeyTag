@@ -421,12 +421,97 @@ def test_7z_dispatch_uses_7z_command(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_7z_with_only_unrar_raises_clear_error(tmp_path: Path, monkeypatch) -> None:
-    """v1.1.8: si solo hay UnRAR, el .7z falla con un mensaje claro (UnRAR no abre .7z)."""
+    """v1.1.8: si solo hay UnRAR, el .7z falla con un mensaje claro (UnRAR no abre .7z).
+
+    v1.1.10: el descubrimiento ahora es find_all_archive_extractors; UnRAR
+    sigue sin intentarse jamás para .7z.
+    """
     import dkeytag.core.archive_extractor as ae
 
-    monkeypatch.setattr(ae, "find_archive_extractor", lambda: ("unrar", Path("UnRAR.exe")))
+    monkeypatch.setattr(ae, "find_all_archive_extractors", lambda: [("unrar", Path("UnRAR.exe"))])
     with pytest.raises(ArchiveExtractionError, match="UnRAR no abre"):
         ae.extract_archive(tmp_path / "disco.7z", tmp_path / "out")
+
+
+def test_7z_fallback_to_winrar_when_7z_fails(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.10: si 7z falla al extraer un .7z, se prueba con el siguiente (WinRAR)."""
+    import subprocess as _subprocess
+
+    import dkeytag.core.archive_extractor as ae
+
+    archive = tmp_path / "disco.7z"
+    archive.write_bytes(b"falso-7z")
+    out_dir = tmp_path / "out_7z"
+
+    seven_zip = tmp_path / "bin" / "7z.exe"
+    winrar = tmp_path / "WinRAR.exe"
+
+    class _FakeProc:
+        def __init__(self, returncode: int, stdout: str = "", stderr: str = "") -> None:
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    seen: list[str] = []
+
+    def _fake_run(cmd, **_kwargs):
+        seen.append(Path(cmd[0]).name)
+        if Path(cmd[0]) == seven_zip:
+            # El 7z falla (p. ej. sin su 7z.dll: Codec Load Error) y deja un parcial.
+            dest = next((Path(part[2:]) for part in cmd if part.startswith("-o")), None)
+            assert dest is not None
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / "00 Parcial.mp3").write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 413)
+            return _FakeProc(1, stderr="Cannot open the file as archive")
+        # WinRAR sí extrae: su comando es [exe, x, -o+, -y, archivo, destino].
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "01 Song.mp3").write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 413)
+        (dest / "cover.png").write_bytes(_make_dummy_png_bytes())
+        return _FakeProc(0)
+
+    monkeypatch.setattr(
+        ae,
+        "find_all_archive_extractors",
+        lambda: [("7z", seven_zip), ("winrar", winrar)],
+    )
+    monkeypatch.setattr(_subprocess, "run", _fake_run)
+    audio, imgs = ae.extract_archive(archive, out_dir)
+    assert seen == ["7z.exe", "WinRAR.exe"]
+    # El parcial del intento fallido se limpió: solo quedan los archivos buenos.
+    assert [p.name for p in audio] == ["01 Song.mp3"]
+    assert [p.name for p in imgs] == ["cover.png"]
+
+
+def test_7z_fallback_all_fail_lists_tried_extractors(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.10: si todos los extractores fallan, el error lista los intentados."""
+    import subprocess as _subprocess
+
+    import dkeytag.core.archive_extractor as ae
+
+    archive = tmp_path / "disco.7z"
+    archive.write_bytes(b"falso-7z")
+    out_dir = tmp_path / "out_7z"
+
+    class _FakeProc:
+        returncode = 1
+        stdout = ""
+        stderr = "Cannot open the file as archive"
+
+    def _fake_run(cmd, **_kwargs):
+        return _FakeProc()
+
+    monkeypatch.setattr(
+        ae,
+        "find_all_archive_extractors",
+        lambda: [("7z", Path("/usr/bin/7z")), ("winrar", Path("WinRAR.exe"))],
+    )
+    monkeypatch.setattr(_subprocess, "run", _fake_run)
+    with pytest.raises(
+        ArchiveExtractionError, match="se intentaron 7z, WinRAR.exe y todos fallaron"
+    ) as excinfo:
+        ae.extract_archive(archive, out_dir)
+    assert "Último error: Error al descomprimir disco.7z" in str(excinfo.value)
 
 
 def test_ingest_accepts_tar_gz_archive(tmp_path: Path) -> None:
@@ -700,11 +785,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_9() -> None:
-    """v1.1.9: la versión de la app sube a 1.1.9 (el instalador empaqueta 7z.exe/7zr.exe)."""
+def test_app_version_is_1_1_10() -> None:
+    """v1.1.10: la versión de la app sube a 1.1.10 (el instalador empaqueta 7z.dll)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.9"
+    assert APP_VERSION == "1.1.10"
 
 
 def test_installer_packages_7z_exe() -> None:
@@ -728,6 +813,30 @@ def test_installer_packages_7z_exe() -> None:
             f"{exe_name} debe llevar skipifsourcedoesntexist para que el "
             "build del instalador no falle si no se copió el 7z"
         )
+
+
+def test_installer_packages_7z_dll() -> None:
+    """Regresión v1.1.10: el instalador empaqueta 7z.dll en bin/.
+
+    7z.exe necesita 7z.dll a su lado (los codecs viven en la DLL). En v1.1.9
+    el build copiaba solo 7z.exe y el .iss tampoco incluía la DLL: en Windows
+    el exe buscó la DLL en el registro, encontró un resto roto de 7-Zip 32 bits
+    ("Codec Load Error: %1 no es una aplicación Win32 válida") y el .7z de
+    Grymheart falló con "Cannot open the file as archive".
+    """
+    root = Path(__file__).resolve().parent.parent
+    iss = (root / "installer" / "dkeytag.iss").read_text(encoding="utf-8")
+    files_section = iss.split("[Files]", 1)[1].split("[", 1)[0]
+    line = next(
+        (ln for ln in files_section.splitlines() if "7z.dll" in ln),
+        None,
+    )
+    assert line is not None, "falta 7z.dll en [Files] de dkeytag.iss"
+    assert "{app}\\bin" in line, "7z.dll debe ir a {app}\\bin"
+    assert "skipifsourcedoesntexist" in line, (
+        "7z.dll debe llevar skipifsourcedoesntexist para que el "
+        "build del instalador no falle si no se copió la DLL"
+    )
 
 
 

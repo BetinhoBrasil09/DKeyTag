@@ -1,4 +1,4 @@
-DKeyTag v1.1.9 — Instalador para Windows x64
+DKeyTag v1.1.10 — Instalador para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -12,7 +12,7 @@ ESTE INSTALADOR
 ESTO NO ES EL PORTABLE
    La versión instalada NO es la portable: queda registrada en tu PC con su
    desinstalador. La versión portable es otra descarga aparte
-   (DKeyTag-Portable-1.1.9): una carpeta que se mueve completa a donde quieras,
+   (DKeyTag-Portable-1.1.10): una carpeta que se mueve completa a donde quieras,
    sin instalar nada. Ambas usan los mismos ajustes y las mismas reglas;
    elige la que prefieras, no necesitas las dos.
 
@@ -23,6 +23,8 @@ QUÉ SE INSTALA
    - bin/7z.exe          : Descompresor 7-Zip para abrir .7z, .rar y .tar
                            sin instalar nada (si no se copió al compilar,
                            DKeyTag lo busca instalado en Windows).
+   - bin/7z.dll          : Codecs de 7-Zip: 7z.exe la necesita a su lado;
+                           sin ella no abre .7z en Windows.
    - LEEME-PORTABLE.txt  : La guía de la versión portable (misma carpeta).
    - DKeyTag-Data/       : Se crea junto a DKeyTag.exe al abrir, para tus
                            ajustes y las copias de trabajo.

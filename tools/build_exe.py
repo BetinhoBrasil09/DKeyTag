@@ -1,4 +1,4 @@
-"""Compilador portable de DKeyTag.exe v1.1.9 para Windows x64."""
+"""Compilador portable de DKeyTag.exe v1.1.10 para Windows x64."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ DIST_DIR = ROOT_DIR / "dist"
 PORTABLE_DIR = DIST_DIR / "DKeyTag-Portable"
 
 LEEME_PORTABLE = """================================================================================
-DKeyTag v1.1.9 — Edición Portable para Windows x64
+DKeyTag v1.1.10 — Edición Portable para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -22,6 +22,8 @@ DKeyTag v1.1.9 — Edición Portable para Windows x64
                            a MP3 320 kbps 44.1 kHz ID3v2.3 sin salir de DKeyTag.
    - bin/7z.exe o 7zr.exe : Descompresor 7-Zip incluido (si estaba disponible al
                            compilar) para abrir .7z y .rar sin instalar nada.
+   - bin/7z.dll          : Codecs de 7-Zip: 7z.exe la necesita a su lado;
+                           sin ella no abre .7z en Windows.
    - DKeyTag-Data/       : Se crea automáticamente junto a DKeyTag.exe al abrir
                            para guardar tus ajustes y las copias de trabajo.
                            Mueve siempre la carpeta completa si cambias de PC.
@@ -54,7 +56,7 @@ DKeyTag v1.1.9 — Edición Portable para Windows x64
      WinRAR/UnRAR o el tar.exe de Windows. UnRAR solo abre .rar, no .7z.
 
 5. INSTALADOR
-   También existe DKeyTag-Setup-1.1.9.exe: instala DKeyTag en tu
+   También existe DKeyTag-Setup-1.1.10.exe: instala DKeyTag en tu
    carpeta de usuario sin permisos de administrador y crea el
    acceso directo en el menú Inicio (y en el escritorio si lo
    eliges). El portable de esta carpeta sigue funcionando igual.
@@ -107,6 +109,17 @@ def main() -> int:
             bin_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(seven_zip_src, bin_dir / seven_zip_src.name)
             print("Descompresor copiado a:", bin_dir / seven_zip_src.name)
+            # v1.1.10: 7z.exe necesita 7z.dll a su lado (los codecs viven en
+            # la DLL, según el manual: "7z.exe uses 7z.dll from the 7-Zip
+            # package"). Sin ella, en Windows el exe busca la DLL en el
+            # registro y puede encontrar un 7-Zip roto ("Codec Load Error").
+            seven_zip_dll = seven_zip_src.parent / "7z.dll"
+            if seven_zip_dll.exists():
+                shutil.copy2(seven_zip_dll, bin_dir / "7z.dll")
+                print("7z.dll copiada a:", bin_dir / "7z.dll")
+            else:
+                print("ADVERTENCIA: no se encontró 7z.dll junto a",
+                      seven_zip_src, "(el .7z puede fallar en Windows)")
 
     (PORTABLE_DIR / "LEEME-PORTABLE.txt").write_text(LEEME_PORTABLE, encoding="utf-8")
     print("Portable listo en:", PORTABLE_DIR)
