@@ -504,9 +504,9 @@ class MainWindow(QMainWindow):
     def _choose_archive(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
             self,
-            "Añadir archivos comprimidos .zip / .rar",
+            "Añadir archivos comprimidos (.zip, .rar, .7z, .tar…)",
             "",
-            "Archivos comprimidos (*.zip *.rar)",
+            "Archivos comprimidos (*.zip *.rar *.7z *.tar *.tar.gz *.tgz *.tar.bz2 *.tbz2 *.tar.xz *.txz)",
         )
         if files:
             self.ingest_paths([Path(f) for f in files])

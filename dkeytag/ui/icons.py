@@ -29,6 +29,17 @@ _SVGS: dict[str, str] = {
     "report": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
 }
 
+# v1.1.8: iconos rellenos del reproductor (estilo Material, 24x24). Los de
+# línea de _SVGS no se tocan. Los emoji de texto (⏮ ▶ ⏹ ⏭) se veían
+# diminutos en Qt/Windows; estos SVG se ven nítidos a cualquier tamaño.
+_FILLED_SVGS: dict[str, str] = {
+    "play_filled": '<path d="M8 5v14l11-7z"/>',
+    "pause_filled": '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>',
+    "stop_filled": '<path d="M6 6h12v12H6z"/>',
+    "prev_filled": '<path d="M6 6h2v12H6zM18 6l-8.5 6L18 18z"/>',
+    "next_filled": '<path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/>',
+}
+
 
 def svg_icon(name: str, color: str = "#F1F2F3", size: int = 18) -> QIcon:
     """Renderiza un icono SVG vectorial nítido en el color especificado."""
@@ -37,6 +48,26 @@ def svg_icon(name: str, color: str = "#F1F2F3", size: int = 18) -> QIcon:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
         f'viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.9" '
         f'stroke-linecap="round" stroke-linejoin="round">{inner}</svg>'
+    )
+    renderer = QSvgRenderer(QByteArray(svg_doc.encode("utf-8")))
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    renderer.render(painter)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def svg_icon_filled(name: str, color: str = "#F1F2F3", size: int = 18) -> QIcon:
+    """Renderiza un icono SVG relleno (sin trazo) en el color especificado.
+
+    Para los botones del reproductor: play/pause/stop/prev/next.
+    """
+    inner = _FILLED_SVGS.get(name, _FILLED_SVGS["play_filled"])
+    svg_doc = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+        f'viewBox="0 0 24 24" fill="{color}">{inner}</svg>'
     )
     renderer = QSvgRenderer(QByteArray(svg_doc.encode("utf-8")))
     pixmap = QPixmap(size, size)

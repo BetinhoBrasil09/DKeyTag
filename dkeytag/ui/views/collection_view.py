@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -41,7 +41,7 @@ except Exception:  # noqa: BLE001 - en ese equipo no hay reproductor, no es fata
 
 from dkeytag.config import AppSettings
 from dkeytag.core.collection_scanner import CollectionAlbumEntry, scan_music_collection
-from dkeytag.ui.icons import svg_icon
+from dkeytag.ui.icons import svg_icon, svg_icon_filled
 
 
 class CollectionView(QWidget):
@@ -167,20 +167,34 @@ class CollectionView(QWidget):
         p_lay.setSpacing(6)
 
         controls = QHBoxLayout()
-        # v1.1.7: botonera con ADN DKeyTag: 4 botones compactos en el mismo
+        # v1.1.8: botonera con ADN DKeyTag: 4 botones compactos en el mismo
         # espacio, sin ampliar la barra. El play es el botón principal
-        # violeta; Stop (⏹) detiene y vuelve al inicio de la pista actual.
-        self.btn_prev = QPushButton("⏮")
+        # violeta. Los iconos son SVG rellenos (los emoji de texto ⏮ ▶ ⏹ ⏭
+        # se veían diminutos en Qt/Windows); cada botón guarda su icono
+        # actual en la property "icon_name" para poder verificarlo en tests.
+        self.btn_prev = QPushButton()
+        self.btn_prev.setIcon(svg_icon_filled("prev_filled"))
+        self.btn_prev.setIconSize(QSize(18, 18))
+        self.btn_prev.setProperty("icon_name", "prev_filled")
         self.btn_prev.setToolTip("Pista anterior")
         self.btn_prev.clicked.connect(self._play_previous)
-        self.btn_play = QPushButton("▶")
+        self.btn_play = QPushButton()
+        self.btn_play.setIcon(svg_icon_filled("play_filled"))
+        self.btn_play.setIconSize(QSize(18, 18))
+        self.btn_play.setProperty("icon_name", "play_filled")
         self.btn_play.setToolTip("Reproducir / Pausa")
         self.btn_play.setObjectName("PrimaryButton")
         self.btn_play.clicked.connect(self._toggle_play)
-        self.btn_stop = QPushButton("⏹")
+        self.btn_stop = QPushButton()
+        self.btn_stop.setIcon(svg_icon_filled("stop_filled"))
+        self.btn_stop.setIconSize(QSize(18, 18))
+        self.btn_stop.setProperty("icon_name", "stop_filled")
         self.btn_stop.setToolTip("Detener")
         self.btn_stop.clicked.connect(self._stop_playback)
-        self.btn_next = QPushButton("⏭")
+        self.btn_next = QPushButton()
+        self.btn_next.setIcon(svg_icon_filled("next_filled"))
+        self.btn_next.setIconSize(QSize(18, 18))
+        self.btn_next.setProperty("icon_name", "next_filled")
         self.btn_next.setToolTip("Pista siguiente")
         self.btn_next.clicked.connect(self._play_next)
         for _player_btn in (self.btn_prev, self.btn_play, self.btn_stop, self.btn_next):
@@ -382,6 +396,11 @@ class CollectionView(QWidget):
         total_s = max(0, int(ms) // 1000)
         return f"{total_s // 60}:{total_s % 60:02d}"
 
+    def _set_play_icon(self, icon_name: str) -> None:
+        """v1.1.8: cambia el icono play/pausa del reproductor (SVG, sin texto)."""
+        self.btn_play.setIcon(svg_icon_filled(icon_name))
+        self.btn_play.setProperty("icon_name", icon_name)
+
     def stop_player(self) -> None:
         """Detiene el reproductor sin borrar la cola (desde v1.1.7 ya no lo usa 'Limpiar lote')."""
         if self._player is not None:
@@ -389,7 +408,7 @@ class CollectionView(QWidget):
                 self._player.stop()
             except Exception:
                 pass
-        self.btn_play.setText("▶")
+        self._set_play_icon("play_filled")
         if self._queue:
             self.now_playing_lbl.setText(f"En pausa: {self._queue_label} — pulsa ▶ para seguir")
 
@@ -407,7 +426,7 @@ class CollectionView(QWidget):
                 pass
         self.seek_slider.setValue(0)
         self.time_lbl.setText(f"0:00 / {self._fmt_time(self._current_duration_ms)}")
-        self.btn_play.setText("▶")
+        self._set_play_icon("play_filled")
         if self._queue:
             self.now_playing_lbl.setText(f"Detenido: {self._queue_label} — pulsa ▶ para escuchar desde el inicio")
 
@@ -527,11 +546,13 @@ class CollectionView(QWidget):
             self.seek_slider.setValue(0)
 
     def _on_playback_state_changed(self, state: QMediaPlayer.PlaybackState) -> None:
-        self.btn_play.setText("⏸" if state == QMediaPlayer.PlaybackState.PlayingState else "▶")
+        self._set_play_icon(
+            "pause_filled" if state == QMediaPlayer.PlaybackState.PlayingState else "play_filled"
+        )
 
     def _on_player_error(self, _error: QMediaPlayer.Error, error_string: str) -> None:
         self.now_playing_lbl.setText(f"No se pudo reproducir: {error_string or 'error de audio'}")
-        self.btn_play.setText("▶")
+        self._set_play_icon("play_filled")
 
     def _on_seek_pressed(self) -> None:
         self._seeking = True

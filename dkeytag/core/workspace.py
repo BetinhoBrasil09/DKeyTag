@@ -13,6 +13,8 @@ from dkeytag.core.archive_extractor import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
     ArchivePasswordRequiredError,
+    archive_kind,
+    archive_stem,
     extract_archive,
 )
 from dkeytag.core.audio_converter import convert_to_mp3_320
@@ -231,7 +233,7 @@ class WorkspaceManager:
         password_provider: Callable[[Path], str | None] | None = None,
         existing_count: int = 0,
     ) -> tuple[list[AlbumJob], list[str]]:
-        """Ingesta archivos sueltos, carpetas o .zip/.rar copiando SIEMPRE a trabajo seguro."""
+        """Ingesta archivos sueltos, carpetas o comprimidos (.zip, .rar, .7z, .tar…) copiando SIEMPRE a trabajo seguro."""
         jobs: list[AlbumJob] = []
         logs: list[str] = []
         loose_audio: list[Path] = []
@@ -242,11 +244,11 @@ class WorkspaceManager:
                 logs.append(f"No existe la ruta: {p}")
                 continue
 
-            if p.is_file() and p.suffix.lower() in (".zip", ".rar"):
+            if p.is_file() and archive_kind(p) is not None:
                 if existing_count + len(jobs) >= MAX_ALBUMS_PER_BATCH:
                     logs.append(_batch_limit_log(p.stem))
                     continue
-                work_dir = self._new_album_workdir(p.stem)
+                work_dir = self._new_album_workdir(archive_stem(p))
                 extract_dir = work_dir / "origen"
                 pwd: str | None = None
                 while True:
@@ -271,7 +273,7 @@ class WorkspaceManager:
                 if audio_files:
                     pairs = [(a, a) for a in audio_files]
                     job = self._build_album_job_from_copies(
-                        source_label=p.stem,
+                        source_label=archive_stem(p),
                         work_dir=work_dir,
                         copied_audio_pairs=pairs,
                         cover_candidates=image_files,
@@ -303,10 +305,10 @@ class WorkspaceManager:
                         if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS
                     ]
                     if not folder_audio:
-                        # Revisar si dentro hay zips/rars
+                        # Revisar si dentro hay comprimidos
                         nested_archives = [
                             f for f in folder.iterdir()
-                            if f.is_file() and f.suffix.lower() in (".zip", ".rar")
+                            if f.is_file() and archive_kind(f) is not None
                         ]
                         if nested_archives:
                             sub_jobs, sub_logs = self.ingest_paths(

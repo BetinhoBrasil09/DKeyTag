@@ -16,6 +16,7 @@ import io
 import math
 import os
 import struct
+import tarfile
 import wave
 import zipfile
 from pathlib import Path
@@ -26,7 +27,13 @@ from mutagen.mp3 import MP3
 from PIL import Image
 
 from dkeytag.config import AppSettings
-from dkeytag.core.archive_extractor import ArchiveExtractionError, extract_zip_archive
+from dkeytag.core.archive_extractor import (
+    ArchiveExtractionError,
+    archive_kind,
+    extract_archive,
+    extract_tar_archive,
+    extract_zip_archive,
+)
 from dkeytag.core.audio_converter import AudioConversionError, convert_to_mp3_320, find_ffmpeg
 from dkeytag.core.formatting import (
     build_cover_filename,
@@ -300,6 +307,150 @@ def test_zip_extraction_and_zip_slip_protection(tmp_path: Path) -> None:
         extract_zip_archive(bad_zip, tmp_path / "out_evil")
 
 
+def test_archive_kind_detects_compound_suffixes() -> None:
+    """v1.1.8: archive_kind detecta .tar.gz/.tgz/.tar.bz2/.tar.xz y no confunde un .gz solo."""
+    assert archive_kind("Disco.tar.gz") == ".tar.gz"
+    assert archive_kind("Disco.tgz") == ".tgz"
+    assert archive_kind("Disco.tar.bz2") == ".tar.bz2"
+    assert archive_kind("Disco.tbz2") == ".tbz2"
+    assert archive_kind("Disco.tar.xz") == ".tar.xz"
+    assert archive_kind("Disco.txz") == ".txz"
+    assert archive_kind("Disco.tar") == ".tar"
+    assert archive_kind("Disco.zip") == ".zip"
+    assert archive_kind("Disco.rar") == ".rar"
+    assert archive_kind("Disco.7z") == ".7z"
+    assert archive_kind("Disco.TAR.GZ") == ".tar.gz"
+    assert archive_kind("Disco.gz") is None  # un .gz solo NO es un tar
+    assert archive_kind("Disco.mp3") is None
+    assert archive_kind("Disco") is None
+
+
+def test_archive_stem_strips_compound_suffix() -> None:
+    """v1.1.8: el nombre base de un .tar.gz no deja colgando el .tar."""
+    from dkeytag.core.archive_extractor import archive_stem
+
+    assert archive_stem("Grymheart - Wake Not The Beast.tar.gz") == "Grymheart - Wake Not The Beast"
+    assert archive_stem("Disco.tgz") == "Disco"
+    assert archive_stem("Disco.zip") == "Disco"
+    assert archive_stem("Disco.7z") == "Disco"
+
+
+def _make_tar_archive(path: Path, mode: str) -> None:
+    """Crea un tar de prueba con 1 MP3, 1 portada y basura que debe ignorarse."""
+    mp3_data = b"\xff\xfb\x90\x00" + b"\x00" * 413
+    members = [
+        ("01 Song.mp3", mp3_data),
+        ("cover.png", _make_dummy_png_bytes()),
+        ("info.nfo", b"basura"),
+        ("rip.cue", b"basura"),
+    ]
+    with tarfile.open(path, mode) as tf:
+        for arcname, data in members:
+            info = tarfile.TarInfo(arcname)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+
+
+def test_tar_gz_and_tgz_extraction_and_zip_slip(tmp_path: Path) -> None:
+    """v1.1.8: .tar.gz y .tgz reales extraen solo audio+portada y bloquean Zip Slip."""
+    for name, mode in (("album.tar.gz", "w:gz"), ("album.tgz", "w:gz")):
+        archive = tmp_path / name
+        _make_tar_archive(archive, mode)
+        out_dir = tmp_path / f"out_{name}"
+        audio, imgs = extract_archive(archive, out_dir)
+        assert len(audio) == 1
+        assert len(imgs) == 1
+        assert not list(out_dir.rglob("*.nfo"))
+        assert not list(out_dir.rglob("*.cue"))
+
+    bad_tar = tmp_path / "evil.tar.gz"
+    with tarfile.open(bad_tar, "w:gz") as tf:
+        data = b"bad"
+        info = tarfile.TarInfo("../../malicioso.mp3")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    with pytest.raises(ArchiveExtractionError):
+        extract_tar_archive(bad_tar, tmp_path / "out_evil_tar")
+
+
+def test_tar_bz2_and_xz_extraction(tmp_path: Path) -> None:
+    """v1.1.8: .tar.bz2 y .tar.xz reales se extraen con el mismo filtro."""
+    for name, mode in (("album.tar.bz2", "w:bz2"), ("album.tar.xz", "w:xz")):
+        archive = tmp_path / name
+        _make_tar_archive(archive, mode)
+        audio, imgs = extract_archive(archive, tmp_path / f"out_{name}")
+        assert len(audio) == 1
+        assert len(imgs) == 1
+
+
+def test_7z_dispatch_uses_7z_command(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.8: extract_archive(.7z) ya no rechaza el formato y usa el comando 7z."""
+    import subprocess as _subprocess
+
+    import dkeytag.core.archive_extractor as ae
+
+    archive = tmp_path / "disco.7z"
+    archive.write_bytes(b"falso-7z")
+    out_dir = tmp_path / "out_7z"
+    seen_cmds: list[list[str]] = []
+
+    class _FakeProc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def _fake_run(cmd, **_kwargs):
+        seen_cmds.append(list(cmd))
+        dest = next((Path(part[2:]) for part in cmd if part.startswith("-o")), None)
+        assert dest is not None
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "01 Song.mp3").write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 413)
+        (dest / "cover.png").write_bytes(_make_dummy_png_bytes())
+        (dest / "info.nfo").write_bytes(b"basura")
+        return _FakeProc()
+
+    monkeypatch.setattr(ae, "find_archive_extractor", lambda: ("7z", Path("/usr/bin/7z")))
+    monkeypatch.setattr(_subprocess, "run", _fake_run)
+    audio, imgs = ae.extract_archive(archive, out_dir)
+    assert len(audio) == 1
+    assert len(imgs) == 1
+    assert seen_cmds and seen_cmds[0][0] == "/usr/bin/7z"
+    assert "x" in seen_cmds[0]
+    assert str(archive) in seen_cmds[0]
+
+
+def test_7z_with_only_unrar_raises_clear_error(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.8: si solo hay UnRAR, el .7z falla con un mensaje claro (UnRAR no abre .7z)."""
+    import dkeytag.core.archive_extractor as ae
+
+    monkeypatch.setattr(ae, "find_archive_extractor", lambda: ("unrar", Path("UnRAR.exe")))
+    with pytest.raises(ArchiveExtractionError, match="UnRAR no abre"):
+        ae.extract_archive(tmp_path / "disco.7z", tmp_path / "out")
+
+
+def test_ingest_accepts_tar_gz_archive(tmp_path: Path) -> None:
+    """v1.1.8: la ingesta acepta un .tar.gz como un disco más (fin a fin)."""
+    from dkeytag.core.workspace import WorkspaceManager
+
+    mp3 = tmp_path / "01 Wake Not The Beast.mp3"
+    _make_dummy_mp3(mp3)
+    write_mp3_id3v23(
+        mp3, title="Wake Not The Beast", artist="Grymheart", album_artist="Grymheart",
+        album="Wake Not The Beast", year="2026", genre="Power Metal", track_str="1/1",
+    )
+    archive = tmp_path / "Grymheart - Wake Not The Beast.tar.gz"
+    with tarfile.open(archive, "w:gz") as tf:
+        tf.add(mp3, arcname=mp3.name)
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    jobs, _logs = ws.ingest_paths([archive], settings)
+    assert len(jobs) == 1
+    assert jobs[0].album == "Wake Not The Beast"
+    assert len(jobs[0].tracks) == 1
+    assert jobs[0].source_label == "Grymheart - Wake Not The Beast"
+    ws.cleanup_session()
+
+
 def test_ffmpeg_converter_real_and_block_mp3_to_flac(tmp_path: Path) -> None:
     assert find_ffmpeg() is not None
     wav_in = tmp_path / "01 Prueba.wav"
@@ -548,11 +699,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_7() -> None:
-    """v1.1.7: la versión de la app sube a 1.1.7 (reproductor no se para, Stop, sin cajas negras, regla en vivo)."""
+def test_app_version_is_1_1_8() -> None:
+    """v1.1.8: la versión de la app sube a 1.1.8 (comprimidos .7z/.tar, iconos SVG del reproductor)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.7"
+    assert APP_VERSION == "1.1.8"
 
 
 
@@ -1082,7 +1233,7 @@ def test_clear_batch_does_not_stop_player(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_player_stop_button_resets_position(tmp_path: Path) -> None:
-    """v1.1.7: la botonera tiene Stop (4 botones compactos) y Stop vuelve al inicio sin borrar la cola."""
+    """v1.1.8: la botonera tiene Stop (4 botones compactos, iconos SVG) y Stop vuelve al inicio sin borrar la cola."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt6.QtWidgets import QApplication
     from dkeytag.config import AppSettings
@@ -1103,7 +1254,9 @@ def test_player_stop_button_resets_position(tmp_path: Path) -> None:
         track_files=[p1, p2],
     )
     assert view.btn_stop is not None
-    assert view.btn_stop.text() == "⏹"
+    assert view.btn_stop.text() == ""
+    assert not view.btn_stop.icon().isNull()
+    assert view.btn_stop.property("icon_name") == "stop_filled"
     assert view.btn_stop.toolTip() == "Detener"
     assert view.btn_play.objectName() == "PrimaryButton"
     # Los 4 botones son compactos y del mismo alto.
@@ -1115,9 +1268,57 @@ def test_player_stop_button_resets_position(tmp_path: Path) -> None:
     view._stop_playback()
     assert view._queue == [p1, p2]  # la cola se conserva
     assert view._queue_index == 0
-    assert view.btn_play.text() == "▶"
+    assert view.btn_play.text() == ""
+    assert view.btn_play.property("icon_name") == "play_filled"
     assert view.seek_slider.value() == 0
     assert view.time_lbl.text().startswith("0:00")
+
+
+def test_player_buttons_use_svg_icons_and_toggle(tmp_path: Path) -> None:
+    """v1.1.8: la botonera usa iconos SVG (sin texto emoji) y play/pausa cambia el icono."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtMultimedia import QMediaPlayer
+    from PyQt6.QtWidgets import QApplication
+
+    from dkeytag.config import AppSettings
+    from dkeytag.ui.views.collection_view import CollectionView
+
+    app = QApplication.instance() or QApplication([])
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    view = CollectionView(settings)
+    expected = {
+        view.btn_prev: "prev_filled",
+        view.btn_play: "play_filled",
+        view.btn_stop: "stop_filled",
+        view.btn_next: "next_filled",
+    }
+    for btn, icon_name in expected.items():
+        assert btn.text() == ""
+        assert not btn.icon().isNull()
+        assert btn.property("icon_name") == icon_name
+        assert (btn.minimumWidth(), btn.minimumHeight()) == (34, 30)
+    view._on_playback_state_changed(QMediaPlayer.PlaybackState.PlayingState)
+    assert view.btn_play.property("icon_name") == "pause_filled"
+    assert view.btn_play.text() == ""
+    view._on_playback_state_changed(QMediaPlayer.PlaybackState.PausedState)
+    assert view.btn_play.property("icon_name") == "play_filled"
+    view._on_player_error(QMediaPlayer.Error.NoError, "prueba")
+    assert view.btn_play.property("icon_name") == "play_filled"
+    assert view.btn_play.text() == ""
+
+
+def test_svg_filled_player_icons_render() -> None:
+    """v1.1.8: los 5 iconos rellenos del reproductor se renderizan (no nulos)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+
+    from dkeytag.ui.icons import svg_icon_filled
+
+    app = QApplication.instance() or QApplication([])
+    for name in ("play_filled", "pause_filled", "stop_filled", "prev_filled", "next_filled"):
+        icon = svg_icon_filled(name)
+        assert not icon.isNull()
+        assert not icon.pixmap(18, 18).isNull()
 
 
 def test_live_album_bracket_stripped_on_ingest(tmp_path: Path) -> None:

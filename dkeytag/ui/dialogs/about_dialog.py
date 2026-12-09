@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, Q
 
 from dkeytag import APP_AUTHOR, APP_NAME, APP_SLOGAN, APP_VERSION
 from dkeytag.config import get_assets_dir
-from dkeytag.core.archive_extractor import find_rar_extractor
+from dkeytag.core.archive_extractor import EXTRACTOR_FORMATS, find_archive_extractor
 from dkeytag.core.audio_converter import find_ffmpeg
 from dkeytag.ui.theme import apply_dark_titlebar
 
@@ -54,19 +54,22 @@ class AboutDialog(QDialog):
         c_layout.setSpacing(6)
 
         ffmpeg_path = find_ffmpeg()
-        rar_info = find_rar_extractor()
+        archive_info = find_archive_extractor()
         c_layout.addWidget(
             QLabel(
                 f"FFmpeg (Convertidor 320 kbps): "
                 f"{'Disponible (' + ffmpeg_path.name + ')' if ffmpeg_path else 'No detectado'}"
             )
         )
-        c_layout.addWidget(
-            QLabel(
-                f"Descompresor .RAR: "
-                f"{'Disponible (' + rar_info[1].name + ')' if rar_info else 'No detectado en Windows'}"
+        if archive_info:
+            kind, exe_path = archive_info
+            archive_label = (
+                f"Descompresor archivos: Disponible ({exe_path.name} — "
+                f"{EXTRACTOR_FORMATS.get(kind, '.zip, .rar')})"
             )
-        )
+        else:
+            archive_label = "Descompresor archivos: No detectado en Windows"
+        c_layout.addWidget(QLabel(archive_label))
         c_layout.addWidget(QLabel("Estándar de etiquetas: ID3v2.3 + Portada <Álbum>.png (.PNG)"))
         layout.addWidget(card)
 

@@ -1,4 +1,4 @@
-"""Vista 2: Archivos — Zona de arrastre MP3/.zip/.rar, árbol destino y lotes por disco."""
+"""Vista 2: Archivos — Zona de arrastre MP3 y archivos comprimidos, árbol destino y lotes por disco."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from dkeytag.ui.icons import svg_icon
 
 
 class _DropAreaFrame(QFrame):
-    """Zona explícita de arrastre para MP3, FLAC/WAV, carpetas, .zip y .rar."""
+    """Zona explícita de arrastre para MP3, FLAC/WAV, carpetas y archivos comprimidos."""
 
     paths_dropped = pyqtSignal(list)
 
@@ -45,7 +45,7 @@ class _DropAreaFrame(QFrame):
         icon_lbl.setPixmap(svg_icon("archive", "#C7CBD1", 26).pixmap(26, 26))
         icon_lbl.setStyleSheet("background: transparent;")
         text_lbl = QLabel(
-            "Arrastra aquí tus MP3, carpetas, .zip y .rar\n"
+            "Arrastra aquí tus MP3, carpetas y archivos comprimidos (.zip, .rar, .7z, .tar…)\n"
             "Se crea una copia de trabajo aislada por disco (nunca se modifican los originales en Descargas)."
         )
         text_lbl.setStyleSheet("background: transparent; color: #F1F2F3;")
@@ -107,7 +107,7 @@ class FilesView(QWidget):
         btn_folder.setIcon(svg_icon("add_folder"))
         btn_folder.clicked.connect(self.add_folder_requested.emit)
 
-        btn_zip = QPushButton("Añadir .zip / .rar")
+        btn_zip = QPushButton("Añadir comprimidos")
         btn_zip.setIcon(svg_icon("archive"))
         btn_zip.setObjectName("PrimaryButton")
         btn_zip.clicked.connect(self.add_archive_requested.emit)

@@ -1,4 +1,4 @@
-DKeyTag v1.1.7 — Instalador para Windows x64
+DKeyTag v1.1.8 — Instalador para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -12,7 +12,7 @@ ESTE INSTALADOR
 ESTO NO ES EL PORTABLE
    La versión instalada NO es la portable: queda registrada en tu PC con su
    desinstalador. La versión portable es otra descarga aparte
-   (DKeyTag-Portable-1.1.7): una carpeta que se mueve completa a donde quieras,
+   (DKeyTag-Portable-1.1.8): una carpeta que se mueve completa a donde quieras,
    sin instalar nada. Ambas usan los mismos ajustes y las mismas reglas;
    elige la que prefieras, no necesitas las dos.
 
@@ -25,9 +25,9 @@ QUÉ SE INSTALA
                            ajustes y las copias de trabajo.
 
 SEGURIDAD SIEMPRE ACTIVA
-   - Trabajando sobre una copia: al arrastrar archivos, carpetas, .zip o .rar,
-     DKeyTag copia tus pistas a DKeyTag-Data/trabajo/ y jamás modifica tus
-     archivos originales en Descargas.
+   - Trabajando sobre una copia: al arrastrar archivos, carpetas o comprimidos
+     (.zip, .rar, .7z, .tar…), DKeyTag copia tus pistas a DKeyTag-Data/trabajo/
+     y jamás modifica tus archivos originales en Descargas.
    - Nunca guarda sin tu confirmación explícita en "Revisar antes de guardar".
    - Portada: al cargar se busca en línea por default (Bandcamp primero);
      si la del .rar tiene mejor resolución, se queda esa.

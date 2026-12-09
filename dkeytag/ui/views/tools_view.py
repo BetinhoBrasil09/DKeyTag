@@ -140,9 +140,9 @@ class ToolsView(QWidget):
             0,
             1,
             "archive",
-            "Descomprimir .zip / .rar",
-            "Extrae solo audio e imagen de portada a copia temporal segura (ignora .nfo/.cue/.txt, soporta contraseña).",
-            "Añadir .zip / .rar",
+            "Descomprimir archivos",
+            "Extrae solo audio e imagen de portada a copia temporal segura (.zip, .rar, .7z, .tar y variantes; ignora .nfo/.cue/.txt, soporta contraseña).",
+            "Añadir comprimidos",
             self.extract_archive_requested.emit,
         )
         self._make_tool_card(
