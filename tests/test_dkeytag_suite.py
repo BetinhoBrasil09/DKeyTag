@@ -384,7 +384,14 @@ def test_tar_bz2_and_xz_extraction(tmp_path: Path) -> None:
 
 
 def test_7z_dispatch_uses_7z_command(tmp_path: Path, monkeypatch) -> None:
-    """v1.1.8: extract_archive(.7z) ya no rechaza el formato y usa el comando 7z."""
+    """v1.1.8: extract_archive(.7z) ya no rechaza el formato y usa el comando 7z.
+
+    v1.1.10-fix: el descubrimiento ahora es find_all_archive_extractors (el
+    refactor del fallback lo usa vía _candidate_extractors); simular la vieja
+    find_archive_extractor quedó muerto — en Windows el buscador real corría
+    y encontraba C:\\Program Files\\7-Zip\\7z.exe, fallando el assert. Por eso
+    se simula find_all_archive_extractors, como ya hace el test vecino.
+    """
     import subprocess as _subprocess
 
     import dkeytag.core.archive_extractor as ae
@@ -409,7 +416,7 @@ def test_7z_dispatch_uses_7z_command(tmp_path: Path, monkeypatch) -> None:
         (dest / "info.nfo").write_bytes(b"basura")
         return _FakeProc()
 
-    monkeypatch.setattr(ae, "find_archive_extractor", lambda: ("7z", Path("/usr/bin/7z")))
+    monkeypatch.setattr(ae, "find_all_archive_extractors", lambda: [("7z", Path("/usr/bin/7z"))])
     monkeypatch.setattr(_subprocess, "run", _fake_run)
     audio, imgs = ae.extract_archive(archive, out_dir)
     assert len(audio) == 1
