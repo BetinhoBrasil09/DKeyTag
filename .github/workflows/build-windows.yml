@@ -1,6 +1,6 @@
 name: Build DKeyTag Windows (portable + instalador)
 
-# Compila DKeyTag v1.1.7 en Windows: portable + instalador .exe (Inno Setup).
+# Compila DKeyTag v1.1.8 en Windows: portable + instalador .exe (Inno Setup).
 # El instalador y el portable salen como artefactos de la compilación.
 # Este archivo NO lo puede crear el conector de GitHub (403): se sube por web.
 
@@ -26,6 +26,12 @@ jobs:
       - name: Install FFmpeg
         run: choco install ffmpeg -y
 
+      - name: Install 7-Zip
+        # v1.1.8: DKeyTag abre .7z y .rar con 7z.exe/7zr.exe. El runner ya
+        # trae 7-Zip, pero se instala explícito para que tools/build_exe.py
+        # lo encuentre siempre y lo copie a bin/ del portable.
+        run: choco install 7zip -y
+
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
@@ -48,11 +54,11 @@ jobs:
       - name: Upload portable
         uses: actions/upload-artifact@v4
         with:
-          name: DKeyTag-Portable-1.1.7
+          name: DKeyTag-Portable-1.1.8
           path: dist/DKeyTag-Portable/
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: DKeyTag-Setup-1.1.7
-          path: dist/DKeyTag-Setup-1.1.7.exe
+          name: DKeyTag-Setup-1.1.8
+          path: dist/DKeyTag-Setup-1.1.8.exe
