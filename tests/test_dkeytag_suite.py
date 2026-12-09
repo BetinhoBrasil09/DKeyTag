@@ -700,11 +700,34 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_8() -> None:
-    """v1.1.8: la versión de la app sube a 1.1.8 (comprimidos .7z/.tar, iconos SVG del reproductor)."""
+def test_app_version_is_1_1_9() -> None:
+    """v1.1.9: la versión de la app sube a 1.1.9 (el instalador empaqueta 7z.exe/7zr.exe)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.8"
+    assert APP_VERSION == "1.1.9"
+
+
+def test_installer_packages_7z_exe() -> None:
+    """Regresión v1.1.9: el instalador empaqueta 7z.exe y 7zr.exe en bin/.
+
+    En v1.1.8 el portable sí copiaba 7z.exe a bin/, pero installer/dkeytag.iss
+    [Files] solo incluía DKeyTag.exe, bin/ffmpeg.exe y el LEEME: el setup
+    nunca instalaba 7z.exe y en Windows solo quedaba UnRAR, que no abre .7z.
+    """
+    root = Path(__file__).resolve().parent.parent
+    iss = (root / "installer" / "dkeytag.iss").read_text(encoding="utf-8")
+    files_section = iss.split("[Files]", 1)[1].split("[", 1)[0]
+    for exe_name in ("7z.exe", "7zr.exe"):
+        line = next(
+            (ln for ln in files_section.splitlines() if exe_name in ln),
+            None,
+        )
+        assert line is not None, f"falta {exe_name} en [Files] de dkeytag.iss"
+        assert "{app}\\bin" in line, f"{exe_name} debe ir a {{app}}\\bin"
+        assert "skipifsourcedoesntexist" in line, (
+            f"{exe_name} debe llevar skipifsourcedoesntexist para que el "
+            "build del instalador no falle si no se copió el 7z"
+        )
 
 
 

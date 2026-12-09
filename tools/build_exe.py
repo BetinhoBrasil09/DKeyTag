@@ -1,4 +1,4 @@
-"""Compilador portable de DKeyTag.exe v1.1.8 para Windows x64."""
+"""Compilador portable de DKeyTag.exe v1.1.9 para Windows x64."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ DIST_DIR = ROOT_DIR / "dist"
 PORTABLE_DIR = DIST_DIR / "DKeyTag-Portable"
 
 LEEME_PORTABLE = """================================================================================
-DKeyTag v1.1.8 — Edición Portable para Windows x64
+DKeyTag v1.1.9 — Edición Portable para Windows x64
 "Cada detalle en su lugar."
 ================================================================================
 
@@ -54,7 +54,7 @@ DKeyTag v1.1.8 — Edición Portable para Windows x64
      WinRAR/UnRAR o el tar.exe de Windows. UnRAR solo abre .rar, no .7z.
 
 5. INSTALADOR
-   También existe DKeyTag-Setup-1.1.8.exe: instala DKeyTag en tu
+   También existe DKeyTag-Setup-1.1.9.exe: instala DKeyTag en tu
    carpeta de usuario sin permisos de administrador y crea el
    acceso directo en el menú Inicio (y en el escritorio si lo
    eliges). El portable de esta carpeta sigue funcionando igual.
