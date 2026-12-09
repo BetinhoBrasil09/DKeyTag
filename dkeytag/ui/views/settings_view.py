@@ -170,13 +170,13 @@ class SettingsView(QWidget):
 
     def _card(self, icon_name: str, title: str, subtitle: str) -> QFrame:
         card = QFrame()
-        card.setObjectName("Card")
+        card.setObjectName("SectionCard")
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(8)
         head = QHBoxLayout()
         ic = QLabel()
-        ic.setPixmap(svg_icon(icon_name, "#C7CBD1", 20).pixmap(20, 20))
+        ic.setPixmap(svg_icon(icon_name, "#807397", 20).pixmap(20, 20))
         ic.setStyleSheet("background: transparent;")
         t_lbl = QLabel(title)
         t_lbl.setObjectName("SectionTitle")

@@ -56,6 +56,16 @@ QWidget {{
     font-size: 13px;
 }}
 
+/* v1.1.7: ningún QLabel pinta su propia caja negra. La regla global
+   QWidget ponía fondo Obsidiana a cada etiqueta sin nombre y sobre una
+   tarjeta Grafito se veía como caja negra (Ajustes, Etiquetas, Vista
+   previa de nombres, Acerca de, Rippear CD). Las reglas con #id
+   (SectionTitle, MutedLabel, badges) y los setStyleSheet en línea
+   (portadas, banners) tienen prioridad y siguen con su fondo propio. */
+QLabel {{
+    background-color: transparent;
+}}
+
 QMainWindow {{
     background-color: {OBSIDIANA};
 }}
@@ -102,6 +112,18 @@ QPushButton#NavTabButton:checked {{
 QFrame#Card {{
     background-color: {GRAFITO};
     border: 1px solid {BORDE_SUTIL};
+    border-radius: 12px;
+}}
+
+/* v1.1.7: tarjetas de sección con ADN DKeyTag (Ajustes y Herramientas):
+   acento violeta discreto a la izquierda. Las demás tarjetas de la app
+   siguen con #Card. */
+QFrame#SectionCard {{
+    background-color: {GRAFITO};
+    border: 1px solid {BORDE_SUTIL};
+    border-left-width: 3px;
+    border-left-style: solid;
+    border-left-color: {VIOLETA_NOCTURNO};
     border-radius: 12px;
 }}
 

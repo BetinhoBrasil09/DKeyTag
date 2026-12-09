@@ -167,15 +167,24 @@ class CollectionView(QWidget):
         p_lay.setSpacing(6)
 
         controls = QHBoxLayout()
+        # v1.1.7: botonera con ADN DKeyTag: 4 botones compactos en el mismo
+        # espacio, sin ampliar la barra. El play es el botón principal
+        # violeta; Stop (⏹) detiene y vuelve al inicio de la pista actual.
         self.btn_prev = QPushButton("⏮")
         self.btn_prev.setToolTip("Pista anterior")
         self.btn_prev.clicked.connect(self._play_previous)
         self.btn_play = QPushButton("▶")
         self.btn_play.setToolTip("Reproducir / Pausa")
+        self.btn_play.setObjectName("PrimaryButton")
         self.btn_play.clicked.connect(self._toggle_play)
+        self.btn_stop = QPushButton("⏹")
+        self.btn_stop.setToolTip("Detener")
+        self.btn_stop.clicked.connect(self._stop_playback)
         self.btn_next = QPushButton("⏭")
         self.btn_next.setToolTip("Pista siguiente")
         self.btn_next.clicked.connect(self._play_next)
+        for _player_btn in (self.btn_prev, self.btn_play, self.btn_stop, self.btn_next):
+            _player_btn.setFixedSize(34, 30)
         self.now_playing_lbl = QLabel("Reproductor: elige un disco para escuchar")
         self.now_playing_lbl.setObjectName("MutedLabel")
         self.seek_slider = QSlider(Qt.Orientation.Horizontal)
@@ -194,6 +203,7 @@ class CollectionView(QWidget):
         self.vol_slider.valueChanged.connect(self._on_volume_changed)
         controls.addWidget(self.btn_prev)
         controls.addWidget(self.btn_play)
+        controls.addWidget(self.btn_stop)
         controls.addWidget(self.btn_next)
         controls.addWidget(self.now_playing_lbl)
         controls.addWidget(self.seek_slider, 1)
@@ -226,7 +236,7 @@ class CollectionView(QWidget):
                 "Reproductor no disponible en este equipo (falta QtMultimedia): "
                 "la colección sigue funcionando igual."
             )
-            for w in (self.btn_prev, self.btn_play, self.btn_next, self.seek_slider, self.vol_slider):
+            for w in (self.btn_prev, self.btn_play, self.btn_stop, self.btn_next, self.seek_slider, self.vol_slider):
                 w.setEnabled(False)
 
     def _set_root_filter(self, key: str) -> None:
@@ -373,7 +383,7 @@ class CollectionView(QWidget):
         return f"{total_s // 60}:{total_s % 60:02d}"
 
     def stop_player(self) -> None:
-        """Detiene el reproductor (lo usa 'Limpiar / Nuevo lote'). No borra la cola."""
+        """Detiene el reproductor sin borrar la cola (desde v1.1.7 ya no lo usa 'Limpiar lote')."""
         if self._player is not None:
             try:
                 self._player.stop()
@@ -382,6 +392,24 @@ class CollectionView(QWidget):
         self.btn_play.setText("▶")
         if self._queue:
             self.now_playing_lbl.setText(f"En pausa: {self._queue_label} — pulsa ▶ para seguir")
+
+    def _stop_playback(self) -> None:
+        """v1.1.7: Stop detiene y vuelve al inicio de la pista actual, sin borrar la cola.
+
+        Pulsar ▶ después retoma desde la pista actual, desde el inicio
+        (el origen sigue cargado y la posición es 0).
+        """
+        if self._player is not None:
+            try:
+                self._player.stop()
+                self._player.setPosition(0)
+            except Exception:
+                pass
+        self.seek_slider.setValue(0)
+        self.time_lbl.setText(f"0:00 / {self._fmt_time(self._current_duration_ms)}")
+        self.btn_play.setText("▶")
+        if self._queue:
+            self.now_playing_lbl.setText(f"Detenido: {self._queue_label} — pulsa ▶ para escuchar desde el inicio")
 
     @staticmethod
     def _clean_display_title(title: str) -> str:

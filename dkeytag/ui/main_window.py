@@ -302,12 +302,11 @@ class MainWindow(QMainWindow):
             self.switch_tab(0)
             self.status_pill.setText("Listo (lote limpio)")
             return
-        # Parar primero lo que sigue corriendo: portadas y reproductor.
+        # Parar primero lo que sigue corriendo: las portadas.
+        # v1.1.7: el reproductor YA NO se para al limpiar: suena archivos
+        # ya guardados en Música, que no se tocan al limpiar el lote, así
+        # que la música sigue sonando mientras se empieza otro lote.
         self._stop_cover_workers()
-        try:
-            self.collection_view.stop_player()
-        except Exception:
-            pass
         self.albums = []
         self.active_album = None
         # Sesión temporal nueva: se borra la vieja y se crea otra vacía.
@@ -632,7 +631,9 @@ class MainWindow(QMainWindow):
         if not self.active_album:
             return
         for trk in self.active_album.tracks:
-            trk.formatted_title = format_tag_title(trk.formatted_title or trk.raw_title)
+            trk.formatted_title = format_tag_title(
+                trk.formatted_title or trk.raw_title, album=self.active_album.album
+            )
         recalculate_album_numbering(self.active_album)
         self._sync_views()
 

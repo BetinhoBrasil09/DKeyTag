@@ -127,7 +127,7 @@ def search_musicbrainz_releases(album: AlbumJob, limit: int = 8) -> list[MusicBr
                 rec = trk.get("recording") or {}
                 raw_t = trk.get("title") or rec.get("title") or ""
                 dur_ms = trk.get("length") or rec.get("length") or 0
-                formatted_t = format_tag_title(raw_t, from_raw_filename=False)
+                formatted_t = format_tag_title(raw_t, from_raw_filename=False, album=detail.get("title", ""))
                 flat_titles.append(formatted_t)
                 disc_items.append(
                     {

@@ -548,11 +548,11 @@ def test_cover_search_max_concurrent() -> None:
     assert CoverAutoSearchWorker.MAX_CONCURRENT_SEARCHES == 4
 
 
-def test_app_version_is_1_1_6() -> None:
-    """v1.1.6: la versión de la app sube a 1.1.6 (botón Reproducir completo, Sí/No en español)."""
+def test_app_version_is_1_1_7() -> None:
+    """v1.1.7: la versión de la app sube a 1.1.7 (reproductor no se para, Stop, sin cajas negras, regla en vivo)."""
     from dkeytag import APP_VERSION
 
-    assert APP_VERSION == "1.1.6"
+    assert APP_VERSION == "1.1.7"
 
 
 
@@ -1010,3 +1010,170 @@ def test_yes_no_dialogs_use_spanish_buttons() -> None:
     assert 'addButton("No"' in src
     assert "_ask_yes_no" in inspect.getsource(mw.MainWindow._clear_batch)
     assert "_ask_yes_no" in inspect.getsource(mw.MainWindow._open_confirm_save_batch)
+
+
+
+def test_strip_live_album_bracket() -> None:
+    """v1.1.7: en discos en vivo, del título sale solo el corchete con el nombre del álbum."""
+    from dkeytag.core.formatting import format_tag_title, strip_live_album_bracket
+
+    album = "Live At The Symphonic Synergy"
+    assert (
+        strip_live_album_bracket("The Essence Of Silence [Live At The Symphonic Synergy]", album)
+        == "The Essence Of Silence"
+    )
+    assert (
+        strip_live_album_bracket(
+            "The Fifth Guardian [Live At The Symphonic Synergy] [Instrumental]", album
+        )
+        == "The Fifth Guardian [Instrumental]"
+    )
+    # El corchete [Live] genérico se conserva: en un disco normal, el vivo sí aporta.
+    assert strip_live_album_bracket("Song [Live]", album) == "Song [Live]"
+    assert strip_live_album_bracket("Song [Live At Wembley]", album) == "Song [Live At Wembley]"
+    # Con otro álbum, el corchete no se toca.
+    assert (
+        strip_live_album_bracket("The Essence Of Silence [Live At The Symphonic Synergy]", "Other Album")
+        == "The Essence Of Silence [Live At The Symphonic Synergy]"
+    )
+    # Sin álbum no se quita nada; comparación sin mayúsculas y tolerando puntuación.
+    assert (
+        strip_live_album_bracket("Song [Live At The Symphonic Synergy]", "")
+        == "Song [Live At The Symphonic Synergy]"
+    )
+    assert strip_live_album_bracket("Song [live at the symphonic synergy]", album) == "Song"
+    assert strip_live_album_bracket("Song [Live At The Symphonic Synergy!]", album) == "Song"
+    # Un álbum que no es en vivo no pierde su corchete aunque coincida con el nombre.
+    assert strip_live_album_bracket("Infected [2.0]", "2.0") == "Infected [2.0]"
+    assert strip_live_album_bracket("Song [Alive]", "Alive") == "Song [Alive]"
+    # format_tag_title aplica la regla cuando recibe el álbum; sin álbum, queda como antes.
+    assert (
+        format_tag_title("The Essence Of Silence [Live At The Symphonic Synergy]", album=album)
+        == "The Essence Of Silence"
+    )
+    assert (
+        format_tag_title("The Essence Of Silence [Live At The Symphonic Synergy]")
+        == "The Essence Of Silence [Live At The Symphonic Synergy]"
+    )
+
+
+def test_clear_batch_does_not_stop_player(tmp_path: Path, monkeypatch) -> None:
+    """v1.1.7: limpiar el lote ya no para el reproductor (suena Música guardada)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.ui.main_window import MainWindow
+    from dkeytag.ui.views import collection_view as cv
+
+    app = QApplication.instance() or QApplication([])
+    _make_dummy_mp3(tmp_path / "origen" / "Álbum 01" / "01 Pista.mp3")
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    win = MainWindow(settings=settings)
+    win.settings.auto_cover_search = False
+    win.ingest_paths([tmp_path / "origen"])
+    assert len(win.albums) == 1
+    calls: list = []
+    monkeypatch.setattr(cv.CollectionView, "stop_player", lambda self: calls.append(True))
+    monkeypatch.setattr("dkeytag.ui.main_window._ask_yes_no", lambda *a, **k: True)
+    win._clear_batch()
+    assert win.albums == []
+    assert win.status_pill.text() == "Listo (lote limpio)"
+    assert calls == []
+    win.close()
+
+
+def test_player_stop_button_resets_position(tmp_path: Path) -> None:
+    """v1.1.7: la botonera tiene Stop (4 botones compactos) y Stop vuelve al inicio sin borrar la cola."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PyQt6.QtWidgets import QApplication
+    from dkeytag.config import AppSettings
+    from dkeytag.core.collection_scanner import CollectionAlbumEntry
+    from dkeytag.ui.views.collection_view import CollectionView
+
+    app = QApplication.instance() or QApplication([])
+    p1 = tmp_path / "01 The Source.mp3"
+    p2 = tmp_path / "02 Aetas Aurea.mp3"
+    _make_dummy_mp3(p1)
+    _make_dummy_mp3(p2)
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    view = CollectionView(settings)
+    entry = CollectionAlbumEntry(
+        root_genre="Metal", artist="Ataraxia", album="Centaurea", year="2024",
+        genre="Neofolk", track_count=2, album_dir=tmp_path,
+        cover_path=None, track_titles=["01 The Source", "02 Aetas Aurea"],
+        track_files=[p1, p2],
+    )
+    assert view.btn_stop is not None
+    assert view.btn_stop.text() == "⏹"
+    assert view.btn_stop.toolTip() == "Detener"
+    assert view.btn_play.objectName() == "PrimaryButton"
+    # Los 4 botones son compactos y del mismo alto.
+    for btn in (view.btn_prev, view.btn_play, view.btn_stop, view.btn_next):
+        assert (btn.minimumWidth(), btn.minimumHeight()) == (34, 30)
+        assert (btn.maximumWidth(), btn.maximumHeight()) == (34, 30)
+    view._load_queue(entry)
+    assert view._queue == [p1, p2]
+    view._stop_playback()
+    assert view._queue == [p1, p2]  # la cola se conserva
+    assert view._queue_index == 0
+    assert view.btn_play.text() == "▶"
+    assert view.seek_slider.value() == 0
+    assert view.time_lbl.text().startswith("0:00")
+
+
+def test_live_album_bracket_stripped_on_ingest(tmp_path: Path) -> None:
+    """v1.1.7: al cargar un disco en vivo, los títulos ya llegan sin el corchete del álbum."""
+    from dkeytag.core.workspace import WorkspaceManager
+
+    ws = WorkspaceManager()
+    settings = AppSettings(destination_root=str(tmp_path / "Música"))
+    src_dir = tmp_path / "Descargas" / "Epica - Live At The Symphonic Synergy"
+    src_dir.mkdir(parents=True)
+    live_tracks = [
+        ("01 The Essence Of Silence [Live At The Symphonic Synergy].mp3",
+         "The Essence Of Silence [Live At The Symphonic Synergy]"),
+        ("02 The Fifth Guardian [Live At The Symphonic Synergy] [Instrumental].mp3",
+         "The Fifth Guardian [Live At The Symphonic Synergy] [Instrumental]"),
+    ]
+    for fname, title in live_tracks:
+        p = src_dir / fname
+        _make_dummy_mp3(p)
+        write_mp3_id3v23(
+            p, title=title, artist="Epica", album_artist="Epica",
+            album="Live At The Symphonic Synergy", year="2026",
+            genre="Symphonic Metal", track_str="1/2",
+        )
+    jobs, _ = ws.ingest_paths([src_dir], settings)
+    assert len(jobs) == 1
+    assert jobs[0].album == "Live At The Symphonic Synergy"
+    assert jobs[0].tracks[0].formatted_title == "The Essence Of Silence"
+    assert jobs[0].tracks[1].formatted_title == "The Fifth Guardian [Instrumental]"
+    ws.cleanup_session()
+
+
+def test_qss_labels_transparent_and_section_card() -> None:
+    """v1.1.7: el QSS global deja los QLabel sin fondo (adiós cajas negras) y define SectionCard."""
+    from dkeytag.ui.theme import DKEYTAG_QSS
+
+    assert "QLabel {\n    background-color: transparent;\n}" in DKEYTAG_QSS
+    # Las reglas con nombre (badges, títulos) siguen con su fondo propio.
+    assert "QLabel#BadgeViolet" in DKEYTAG_QSS
+    assert "QLabel#SectionTitle" in DKEYTAG_QSS
+    assert "QFrame#SectionCard" in DKEYTAG_QSS
+    assert "border-left-color: #807397" in DKEYTAG_QSS
+    # Las demás tarjetas siguen con #Card.
+    assert "QFrame#Card" in DKEYTAG_QSS
+
+
+def test_section_cards_use_violet_accent() -> None:
+    """v1.1.7: las tarjetas de sección de Ajustes y Herramientas llevan acento violeta."""
+    from pathlib import Path as _Path
+
+    import dkeytag.ui.views.settings_view as sv
+    import dkeytag.ui.views.tools_view as tv
+
+    settings_src = _Path(sv.__file__).read_text(encoding="utf-8")
+    tools_src = _Path(tv.__file__).read_text(encoding="utf-8")
+    assert 'card.setObjectName("SectionCard")' in settings_src
+    assert 'card.setObjectName("SectionCard")' in tools_src
+    assert 'svg_icon(icon_name, "#807397", 20)' in settings_src
+    assert 'svg_icon(icon_name, "#807397", 22)' in tools_src

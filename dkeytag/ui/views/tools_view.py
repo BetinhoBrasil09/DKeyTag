@@ -273,14 +273,14 @@ class ToolsView(QWidget):
         callback,
     ) -> QPushButton:
         card = QFrame()
-        card.setObjectName("Card")
+        card.setObjectName("SectionCard")
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(8)
 
         head = QHBoxLayout()
         ic = QLabel()
-        ic.setPixmap(svg_icon(icon_name, "#C7CBD1", 22).pixmap(22, 22))
+        ic.setPixmap(svg_icon(icon_name, "#807397", 22).pixmap(22, 22))
         ic.setStyleSheet("background: transparent;")
         t_lbl = QLabel(title_text)
         t_lbl.setObjectName("SectionTitle")

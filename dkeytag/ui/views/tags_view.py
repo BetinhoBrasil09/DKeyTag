@@ -445,7 +445,7 @@ class TagsView(QWidget):
             return
         for trk in self._current_album.tracks:
             src = trk.formatted_title or trk.raw_title
-            trk.formatted_title = format_tag_title(src, from_raw_filename=False)
+            trk.formatted_title = format_tag_title(src, from_raw_filename=False, album=self._current_album.album)
         self._populate_tracks_table()
         self.album_edited.emit()
 

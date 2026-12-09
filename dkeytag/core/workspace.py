@@ -25,6 +25,7 @@ from dkeytag.core.formatting import (
     infer_root_genre,
     sanitize_windows_name,
     strip_leading_track_prefix,
+    strip_live_album_bracket,
 )
 from dkeytag.core.multidisc import detect_disc_from_path, recalculate_album_numbering
 from dkeytag.core.tagger_engine import (
@@ -168,6 +169,13 @@ class WorkspaceManager:
 
         artist = format_artist_name(first_album_artist or first_artist)
         album_name = format_album_name(first_album or source_label)
+        # v1.1.7: en discos en vivo, quitar de cada título el corchete con
+        # el nombre del álbum (p. ej. "[Live At The Symphonic Synergy]").
+        # Se hace aquí, con el nombre final del disco, porque en el bucle
+        # de pistas el nombre aún no se conoce (algunas pistas no traen
+        # tag de álbum y el nombre viene de la carpeta o del .rar).
+        for trk in tracks:
+            trk.formatted_title = strip_live_album_bracket(trk.formatted_title, album_name)
         inferred_root = infer_root_genre(first_genre) or ""
 
         cover_bytes = b""

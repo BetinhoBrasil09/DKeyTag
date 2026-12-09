@@ -257,13 +257,63 @@ def dkeytag_title_case(text: str) -> str:
     return " ".join(out_words)
 
 
-def format_tag_title(raw_title: str, from_raw_filename: bool = False) -> str:
-    """Formatea un título de pista para el Tag ID3v2.3 (conserva '?' y ':')."""
+def _normalize_for_live_bracket(text: str) -> str:
+    """Normaliza para comparar nombres: minúsculas, sin acentos ni puntuación."""
+    nfd = unicodedata.normalize("NFD", text or "")
+    no_accents = "".join(ch for ch in nfd if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", no_accents.lower()).strip()
+
+
+_LIVE_BRACKET_RE = re.compile(r"\[([^\[\]]+)\]")
+_LIVE_WORD_RE = re.compile(r"\blive\b", re.IGNORECASE)
+
+
+def strip_live_album_bracket(title: str, album: str) -> str:
+    """v1.1.7: en discos en vivo, quita del título solo el corchete con el nombre del álbum.
+
+    "The Essence Of Silence [Live At The Symphonic Synergy]" con álbum
+    "Live At The Symphonic Synergy" -> "The Essence Of Silence".
+    "The Fifth Guardian [Live At The Symphonic Synergy] [Instrumental]" ->
+    "The Fifth Guardian [Instrumental]". Los corchetes [Live...] genéricos
+    se CONSERVAN: en un disco normal con 1-3 canciones en vivo como bonus,
+    el vivo sí aporta información. Solo se aplica si el álbum es en vivo
+    (su nombre trae la palabra "live"): sin esa guarda, un disco llamado
+    "2.0" perdería el corchete de "Infected [2.0]", que es parte del
+    título. Comparación sin distinguir mayúsculas ni minúsculas y
+    tolerando espacios y puntuación. Solo el corchete que trae el nombre
+    del álbum del propio disco; el álbum, el artista y el resto de reglas
+    no se tocan.
+    """
+    if not title or not album:
+        return title
+    album_key = _normalize_for_live_bracket(album)
+    if not album_key:
+        return title
+    if not _LIVE_WORD_RE.search(album):
+        return title
+
+    def _keep_or_drop(match: re.Match[str]) -> str:
+        if _normalize_for_live_bracket(match.group(1)) == album_key:
+            return ""
+        return match.group(0)
+
+    res = _LIVE_BRACKET_RE.sub(_keep_or_drop, title)
+    return re.sub(r"\s{2,}", " ", res).strip()
+
+
+def format_tag_title(raw_title: str, from_raw_filename: bool = False, album: str = "") -> str:
+    """Formatea un título de pista para el Tag ID3v2.3 (conserva '?' y ':').
+
+    Con `album`, en discos en vivo quita además el corchete que trae el
+    nombre del álbum (v1.1.7); sin álbum, el título queda como antes.
+    """
     if not raw_title:
         return ""
     step1 = clean_separators(raw_title, from_raw_filename=from_raw_filename)
     step2 = normalize_brackets(step1)
     step3 = dkeytag_title_case(step2)
+    if album:
+        return strip_live_album_bracket(step3, album)
     return step3
 
 
